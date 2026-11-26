@@ -719,6 +719,15 @@
   .mt-item .mt-value{font-size:17px;font-weight:700;margin-top:2px;}
   .mt-compare{font-size:10.5px;color:rgba(255,255,255,.45);margin-top:2px;}
   .mt-caption{font-size:12px;color:var(--ink-soft);margin-bottom:6px;}
+  .pool-drop{border:2px dashed var(--line);border-radius:10px;padding:26px;text-align:center;color:var(--ink-soft);font-size:13px;cursor:pointer;}
+  .pool-drop.over{border-color:var(--accent);background:var(--accent-soft);}
+  .pool-stats{display:flex;flex-wrap:wrap;gap:10px;margin:14px 0;}
+  .pool-stat{flex:1;min-width:120px;border:1px solid var(--line);border-radius:8px;padding:10px 12px;}
+  .pool-stat b{display:block;font-size:20px;color:var(--ink);}
+  .pool-stat span{font-size:11.5px;color:var(--ink-soft);}
+  .pool-note{font-size:12px;color:var(--ink-soft);margin:4px 0;}
+  .pool-bar{height:8px;border-radius:99px;background:var(--line);overflow:hidden;margin:10px 0 4px;}
+  .pool-bar > div{height:100%;background:var(--accent);width:0;transition:width .2s ease;}
   .insights-details{margin-bottom:16px;}
   .insights-details summary{cursor:pointer;font-size:13px;font-weight:700;color:var(--ink);}
   .filtered-insights{margin-bottom:16px;}
@@ -766,6 +775,7 @@
         <button class="sidebar-new-campaign-btn" onclick="openNewCampaignForm()">+ New Campaign</button>
         <button class="sidebar-nav-btn" onclick="showCalendar()">📅 Calendar</button>
         <button class="sidebar-nav-btn" onclick="showMetricsOverview()">📊 Metrics</button>
+        <button class="sidebar-nav-btn" onclick="showCandidatePool()">👥 Candidate Pool</button>
       </div>
 
       <div id="sidebarCampaign"></div>
@@ -794,7 +804,7 @@
 /* =========================================================
    CONFIG — flow URLs and fixed reference lists
    ========================================================= */
-const FLOW_URLS = { getCampaignState: "https://top-talent-proxy.marketing-1b3.workers.dev/api/getCampaignState", upsertCampaign: "https://top-talent-proxy.marketing-1b3.workers.dev/api/upsertCampaign", upsertBranch: "https://top-talent-proxy.marketing-1b3.workers.dev/api/upsertBranch", upsertCandidate: "https://top-talent-proxy.marketing-1b3.workers.dev/api/upsertCandidate", upsertBranchCandidate: "https://top-talent-proxy.marketing-1b3.workers.dev/api/upsertBranchCandidate", lockBranch: "https://top-talent-proxy.marketing-1b3.workers.dev/api/lockBranch", removeBranchCandidate: "https://top-talent-proxy.marketing-1b3.workers.dev/api/removeBranchCandidate", getRoleTitles: "https://top-talent-proxy.marketing-1b3.workers.dev/api/getRoleTitles", getMetricsInsights: "https://top-talent-proxy.marketing-1b3.workers.dev/api/getMetricsInsights", reorderBranch: "https://top-talent-proxy.marketing-1b3.workers.dev/api/reorderBranch", reorderBranchCandidate: "https://top-talent-proxy.marketing-1b3.workers.dev/api/reorderBranchCandidate", getAllCandidates: "https://top-talent-proxy.marketing-1b3.workers.dev/api/getAllCandidates", getBranchCandidates: "https://top-talent-proxy.marketing-1b3.workers.dev/api/getBranchCandidates", getAllCampaigns: "https://top-talent-proxy.marketing-1b3.workers.dev/api/getAllCampaigns", getBranchTemplates: "https://top-talent-proxy.marketing-1b3.workers.dev/api/getBranchTemplates", deleteCampaign: "https://top-talent-proxy.marketing-1b3.workers.dev/api/deleteCampaign", deleteBranch: "https://top-talent-proxy.marketing-1b3.workers.dev/api/deleteBranch", getCampaignMetricsOverview: "https://top-talent-proxy.marketing-1b3.workers.dev/api/getCampaignMetricsOverview", renameCampaign: "https://top-talent-proxy.marketing-1b3.workers.dev/api/renameCampaign", getComments: "https://top-talent-proxy.marketing-1b3.workers.dev/api/getComments", addComment: "https://top-talent-proxy.marketing-1b3.workers.dev/api/addComment", toggleCommentResolved: "https://top-talent-proxy.marketing-1b3.workers.dev/api/toggleCommentResolved" };
+const FLOW_URLS = { getCampaignState: "https://top-talent-proxy.marketing-1b3.workers.dev/api/getCampaignState", upsertCampaign: "https://top-talent-proxy.marketing-1b3.workers.dev/api/upsertCampaign", upsertBranch: "https://top-talent-proxy.marketing-1b3.workers.dev/api/upsertBranch", upsertCandidate: "https://top-talent-proxy.marketing-1b3.workers.dev/api/upsertCandidate", upsertBranchCandidate: "https://top-talent-proxy.marketing-1b3.workers.dev/api/upsertBranchCandidate", lockBranch: "https://top-talent-proxy.marketing-1b3.workers.dev/api/lockBranch", removeBranchCandidate: "https://top-talent-proxy.marketing-1b3.workers.dev/api/removeBranchCandidate", getRoleTitles: "https://top-talent-proxy.marketing-1b3.workers.dev/api/getRoleTitles", getMetricsInsights: "https://top-talent-proxy.marketing-1b3.workers.dev/api/getMetricsInsights", reorderBranch: "https://top-talent-proxy.marketing-1b3.workers.dev/api/reorderBranch", reorderBranchCandidate: "https://top-talent-proxy.marketing-1b3.workers.dev/api/reorderBranchCandidate", getAllCandidates: "https://top-talent-proxy.marketing-1b3.workers.dev/api/getAllCandidates", getBranchCandidates: "https://top-talent-proxy.marketing-1b3.workers.dev/api/getBranchCandidates", getAllCampaigns: "https://top-talent-proxy.marketing-1b3.workers.dev/api/getAllCampaigns", getBranchTemplates: "https://top-talent-proxy.marketing-1b3.workers.dev/api/getBranchTemplates", deleteCampaign: "https://top-talent-proxy.marketing-1b3.workers.dev/api/deleteCampaign", deleteBranch: "https://top-talent-proxy.marketing-1b3.workers.dev/api/deleteBranch", getCampaignMetricsOverview: "https://top-talent-proxy.marketing-1b3.workers.dev/api/getCampaignMetricsOverview", renameCampaign: "https://top-talent-proxy.marketing-1b3.workers.dev/api/renameCampaign", getComments: "https://top-talent-proxy.marketing-1b3.workers.dev/api/getComments", addComment: "https://top-talent-proxy.marketing-1b3.workers.dev/api/addComment", toggleCommentResolved: "https://top-talent-proxy.marketing-1b3.workers.dev/api/toggleCommentResolved", importCandidates: "https://top-talent-proxy.marketing-1b3.workers.dev/api/importCandidates" };
 
 // Must match the exact Choice values in the TopTalentCampaigns.Industry column
 const INDUSTRIES = ["Insurance", "Manufacturing", "Trades", "Infrastructure"];
@@ -883,6 +893,7 @@ let state = {
   lockDenied: null,
   roleTitles: [],
   allCandidates: [],
+  poolImport: null,         // Candidate Pool upload: { fileName, rows, skipped, plan, progress, ... } — this session only
   overviewFilters: { industry: "", status: "", from: "", to: "", search: "" }, // Metrics Overview filters
   overallInsightsOpen: true,  // Metrics Overview: all-campaigns insights panel expanded
   filteredInsight: null,      // { key, text, generatedAt } — this session only, never saved
@@ -1452,6 +1463,283 @@ function renderMetricsOverviewView() {
 }
 
 /* =========================================================
+   CANDIDATE POOL — upload the Bullhorn "Top Talent" export (CSV) and save
+   it to SharePoint, ahead of building any campaign. Candidates are matched
+   to the planner's existing records by Bullhorn ID, so re-uploading a newer
+   export updates people rather than duplicating them.
+   ========================================================= */
+const POOL_BATCH_SIZE = 20;
+const POOL_BATCH_CONCURRENCY = 3;
+const AU_STATES = {
+  qld: "QLD", queensland: "QLD", nsw: "NSW", "new south wales": "NSW", vic: "VIC", victoria: "VIC",
+  wa: "WA", "western australia": "WA", sa: "SA", "south australia": "SA", act: "ACT",
+  "australian capital territory": "ACT", tas: "TAS", tasmania: "TAS", nt: "NT", "northern territory": "NT"
+};
+
+// Bullhorn's State field is free text in places ("AU-QLD", "N.S.W", even street
+// addresses). Anything that isn't a recognisable state comes back blank.
+function normaliseAuState(raw) {
+  const key = (raw || "").toLowerCase().replace(/^au-/, "").replace(/\./g, "").trim();
+  return AU_STATES[key] || "";
+}
+
+// Minimal RFC 4180 parser — the Dot Points column holds quoted multi-line text.
+function parseCsv(text) {
+  if (text.charCodeAt(0) === 0xFEFF) text = text.slice(1);
+  const rows = [];
+  let row = [], field = "", inQuotes = false;
+  for (let i = 0; i < text.length; i++) {
+    const ch = text[i];
+    if (inQuotes) {
+      if (ch === '"') {
+        if (text[i + 1] === '"') { field += '"'; i++; } else inQuotes = false;
+      } else field += ch;
+    } else if (ch === '"') inQuotes = true;
+    else if (ch === ",") { row.push(field); field = ""; }
+    else if (ch === "\n" || ch === "\r") {
+      if (ch === "\r" && text[i + 1] === "\n") i++;
+      row.push(field); field = ""; rows.push(row); row = [];
+    } else field += ch;
+  }
+  if (field !== "" || row.length) { row.push(field); rows.push(row); }
+  return rows;
+}
+
+// Dot Points arrive either as "Title • bullet • bullet…" on one line, or as the
+// title followed by one bullet per line. Both give the title first, then bullets.
+function parseDotPoints(text) {
+  const parts = (text || "").split(/[\r\n•]+/).map(s => s.trim()).filter(Boolean);
+  return { title: parts[0] || "", bullets: parts.slice(1) };
+}
+
+function parseBullhornExport(text) {
+  const grid = parseCsv(text).filter(r => r.some(c => c.trim() !== ""));
+  if (grid.length < 3) throw new Error("That file has no candidate rows in it.");
+  // Row 1 is display labels (some repeat, e.g. "State" twice); row 2 is the unique Bullhorn field names.
+  const keys = grid[1].map(k => k.trim());
+  const need = ["id", "customText10", "customDate2", "customTextBlock10"];
+  const missing = need.filter(k => !keys.includes(k));
+  if (missing.length) throw new Error("This doesn't look like the Top Talent export — missing column(s): " + missing.join(", "));
+  const idx = Object.fromEntries(keys.map((k, i) => [k, i]));
+  const get = (r, k) => (idx[k] === undefined ? "" : (r[idx[k]] || "").trim());
+
+  const rows = [];
+  const seen = new Set();
+  let duplicates = 0;
+  for (const r of grid.slice(2)) {
+    const candidateId = get(r, "id");
+    if (!candidateId) continue;
+    if (seen.has(candidateId)) { duplicates++; continue; }
+    seen.add(candidateId);
+
+    const { title, bullets } = parseDotPoints(r[idx.customTextBlock10]);
+    const d = get(r, "customDate2").match(/^(\d{1,2})\/(\d{1,2})\/(\d{4})$/);
+    const split = s => s.split(/\s*;\s*/).filter(Boolean).join("; ");
+    rows.push({
+      candidateId,
+      name: title,
+      currentTitle: title,
+      blurb: bullets.length ? `<ul>${bullets.map(b => `<li>${escapeHtml(b)}</li>`).join("")}</ul>` : "",
+      poolStatus: get(r, "customText10"),
+      promptDate: d ? `${d[3]}-${d[1].padStart(2, "0")}-${d[2].padStart(2, "0")}` : "",
+      owner: get(r, "owner"),
+      state: normaliseAuState(get(r, "state")) || normaliseAuState(get(r, "secondaryState")),
+      city: get(r, "city"),
+      sectors: split(get(r, "businessSectors")),
+      categories: split(get(r, "categories"))
+    });
+  }
+  return { rows, duplicates };
+}
+
+// Work out what actually needs sending: everything new, known candidates whose
+// pool details changed, and known pool members missing from this export.
+function buildPoolPlan(rows, overwrite) {
+  const known = new Map(state.allCandidates.map(c => [String(c.id), c]));
+  const inFile = new Set(rows.map(r => r.candidateId));
+  const send = [];
+  let isNew = 0, existing = 0, unchanged = 0;
+  for (const r of rows) {
+    const k = known.get(r.candidateId);
+    if (!k) { isNew++; send.push({ ...r, mode: "upsert", writeContent: true }); continue; }
+    existing++;
+    const same = (k.poolStatus || "") === r.poolStatus && (k.promptDate || "").slice(0, 10) === r.promptDate
+      && (k.owner || "") === r.owner && (k.state || "") === r.state && k.inLatestExport === true;
+    if (same && !overwrite) { unchanged++; continue; }
+    send.push({ ...r, mode: "upsert", writeContent: !!overwrite });
+  }
+  const dropped = state.allCandidates.filter(c => c.poolStatus && c.inLatestExport !== false && !inFile.has(String(c.id)));
+  dropped.forEach(c => send.push({ mode: "markMissing", candidateId: String(c.id) }));
+  const count = fn => rows.filter(fn).length;
+  return {
+    send, isNew, existing, unchanged, dropped: dropped.length,
+    noDotPoints: count(r => !r.currentTitle),
+    noState: count(r => !r.state),
+    noPromptDate: count(r => !r.promptDate),
+    byStatus: rows.reduce((m, r) => { m[r.poolStatus || "(none)"] = (m[r.poolStatus || "(none)"] || 0) + 1; return m; }, {})
+  };
+}
+
+async function showCandidatePool() {
+  await flushCandidateOrderIfDirty();
+  await flushBranchOrderIfDirty();
+  if (state.lockedBranchId) await releaseLock(state.lockedBranchId);
+  state.currentView = "candidatePool";
+  state.creatingCampaign = false;
+  state.selectedBranchId = null;
+  state.campaign = null;
+  state.branches = [];
+  document.getElementById("sidebarCampaign").innerHTML = "";
+  document.getElementById("sidebarBranches").innerHTML = "";
+  renderWorkspace();
+  // Compare the upload against what's already stored, so refresh that first.
+  await loadAllCandidates();
+  const p = state.poolImport;
+  if (p && !p.running && !p.result) p.plan = buildPoolPlan(p.rows, p.overwrite);
+  if (state.currentView === "candidatePool") renderWorkspace();
+}
+
+function renderCandidatePoolView() {
+  const wrap = document.createElement("div");
+  const p = state.poolImport;
+  const inPool = state.allCandidates.filter(c => c.poolStatus).length;
+
+  let body = "";
+  if (!p) {
+    body = `
+      <div class="pool-drop" id="poolDrop" onclick="document.getElementById('poolFile').click()"
+           ondragover="event.preventDefault();this.classList.add('over')" ondragleave="this.classList.remove('over')"
+           ondrop="event.preventDefault();this.classList.remove('over');handlePoolFile(event.dataTransfer.files[0])">
+        <b>Drop the Bullhorn Top Talent export (.csv) here</b><br>or click to choose a file
+      </div>
+      <input type="file" id="poolFile" accept=".csv,text/csv" style="display:none" onchange="handlePoolFile(this.files[0])">`;
+  } else {
+    const pl = p.plan;
+    const statusText = Object.entries(pl.byStatus).sort((a, b) => b[1] - a[1]).map(([s, n]) => `${escapeHtml(s)}: ${n}`).join(" · ");
+    const sample = p.rows.slice(0, 8).map(r => `
+      <tr><td>${escapeHtml(r.candidateId)}</td><td>${escapeHtml(r.currentTitle || "—")}</td><td>${escapeHtml(r.state || "—")}</td>
+      <td>${escapeHtml(r.poolStatus)}</td><td>${escapeHtml(r.promptDate || "—")}</td>
+      <td>${state.allCandidates.some(c => String(c.id) === r.candidateId) ? "Already in planner" : "New"}</td></tr>`).join("");
+    const r = p.result;
+    body = `
+      <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;">
+        <div><b>${escapeHtml(p.fileName)}</b> <span class="pool-note">— ${p.rows.length} candidates read</span></div>
+        <button class="btn btn-ghost btn-sm" onclick="clearPoolImport()" ${p.running ? "disabled" : ""}>Choose a different file</button>
+      </div>
+      <div class="pool-stats">
+        <div class="pool-stat"><b>${pl.isNew}</b><span>new to the planner</span></div>
+        <div class="pool-stat"><b>${pl.existing}</b><span>already in the planner</span></div>
+        <div class="pool-stat"><b>${pl.unchanged}</b><span>unchanged — will be skipped</span></div>
+        <div class="pool-stat"><b>${pl.dropped}</b><span>in the pool but not in this file</span></div>
+      </div>
+      <div class="pool-note">Status — ${statusText}</div>
+      ${p.duplicates ? `<div class="pool-note">${p.duplicates} duplicate ID row${p.duplicates === 1 ? "" : "s"} in the file ignored.</div>` : ""}
+      ${pl.noDotPoints ? `<div class="pool-note">⚠ ${pl.noDotPoints} candidate${pl.noDotPoints === 1 ? " has" : "s have"} no dot points yet — they'll be added with a blank title and blurb.</div>` : ""}
+      <div class="pool-note">${pl.noState} have no recognisable state · ${pl.noPromptDate} have no prompt date</div>
+      <div class="metrics-table-wrap" style="margin:12px 0;">
+        <table class="metrics-table"><thead><tr><th>Bullhorn ID</th><th>Title</th><th>State</th><th>Status</th><th>Prompt date</th><th></th></tr></thead>
+        <tbody>${sample}</tbody></table>
+      </div>
+      <div class="pool-note" style="margin-bottom:10px;">Showing the first 8 of ${p.rows.length}.</div>
+      <label style="display:flex;gap:8px;align-items:flex-start;font-size:13px;margin:10px 0;">
+        <input type="checkbox" ${p.overwrite ? "checked" : ""} ${p.running ? "disabled" : ""} onchange="setPoolOverwrite(this.checked)" style="margin-top:3px;">
+        <span>Also replace the title and blurb of candidates already in the planner<br>
+        <span class="pool-note">Off by default, so edits made in the planner aren't lost. New candidates always get the export's dot points.</span></span>
+      </label>
+      <button class="btn btn-primary" id="poolImportBtn" onclick="runPoolImport(false)" ${p.running || pl.send.length === 0 ? "disabled" : ""}>
+        ${p.running ? "Importing…" : pl.send.length === 0 ? "Nothing to import" : `Import ${pl.send.length} candidate${pl.send.length === 1 ? "" : "s"} to SharePoint`}</button>
+      <div class="pool-bar" id="poolBar" style="${p.running || r ? "" : "display:none;"}"><div id="poolBarFill" style="width:${r ? 100 : 0}%"></div></div>
+      <div class="pool-note" id="poolProgress">${r ? poolResultText(r) : ""}</div>
+      ${r && r.failedRows.length ? `<button class="btn btn-ghost btn-sm" onclick="runPoolImport(true)" style="margin-top:6px;">Retry the ${r.failedRows.length} that failed</button>` : ""}`;
+  }
+
+  wrap.innerHTML = `
+    <div class="branch-header">
+      <div class="branch-header-title">Candidate Pool</div>
+      <div class="branch-header-sub">Start here: upload the latest Top Talent export from Bullhorn, then build campaigns from it. ${inPool ? `${inPool} candidates are currently in the pool.` : ""}</div>
+    </div>
+    <div class="card">${body}</div>`;
+  return wrap;
+}
+
+function poolResultText(r) {
+  const failed = r.failedRows.length;
+  return `✅ Imported ${r.sent} candidate${r.sent === 1 ? "" : "s"}.` + (failed ? ` ⚠ ${failed} failed — see retry below.` : "");
+}
+
+async function handlePoolFile(file) {
+  if (!file) return;
+  try {
+    const { rows, duplicates } = parseBullhornExport(await file.text());
+    if (rows.length === 0) throw new Error("No candidates found in that file.");
+    await loadAllCandidates();
+    state.poolImport = { fileName: file.name, rows, duplicates, overwrite: false, running: false, result: null, plan: buildPoolPlan(rows, false) };
+  } catch (err) {
+    toast(err.message, "error");
+    return;
+  }
+  renderWorkspace();
+}
+
+function clearPoolImport() {
+  state.poolImport = null;
+  renderWorkspace();
+}
+
+function setPoolOverwrite(on) {
+  const p = state.poolImport;
+  p.overwrite = on;
+  p.plan = buildPoolPlan(p.rows, on);
+  renderWorkspace();
+}
+
+async function runPoolImport(onlyFailed) {
+  const p = state.poolImport;
+  if (!p || p.running) return;
+  const queue = (onlyFailed ? p.result.failedRows : p.plan.send).slice();
+  if (!queue.length) return;
+  const priorSent = onlyFailed ? p.result.sent : 0;
+  const importId = onlyFailed ? p.importId : (p.importId = new Date().toISOString());
+  p.running = true;
+  p.result = null;
+  renderWorkspace();
+
+  const batches = [];
+  for (let i = 0; i < queue.length; i += POOL_BATCH_SIZE) batches.push(queue.slice(i, i + POOL_BATCH_SIZE));
+  let sent = 0, done = 0;
+  const failedRows = [];
+  const bar = document.getElementById("poolBarFill");
+  const label = document.getElementById("poolProgress");
+  const paint = () => {
+    if (bar) bar.style.width = Math.round((done / queue.length) * 100) + "%";
+    if (label) label.textContent = `Importing… ${done} of ${queue.length}`;
+  };
+  paint();
+
+  let next = 0;
+  const worker = async () => {
+    while (next < batches.length) {
+      const batch = batches[next++];
+      let ok = false;
+      for (let attempt = 0; attempt < 2 && !ok; attempt++) {
+        try { await callFlow(FLOW_URLS.importCandidates, { importId, candidates: batch }); ok = true; }
+        catch (err) { console.warn("Candidate import batch failed:", err.message); }
+      }
+      if (ok) sent += batch.length; else failedRows.push(...batch);
+      done += batch.length;
+      paint();
+    }
+  };
+  await Promise.all(Array.from({ length: Math.min(POOL_BATCH_CONCURRENCY, batches.length) }, worker));
+
+  p.running = false;
+  p.result = { sent: priorSent + sent, failedRows };
+  await loadAllCandidates();
+  toast(failedRows.length ? `Imported ${sent}; ${failedRows.length} failed` : `Imported ${sent} candidates`, failedRows.length ? "error" : "success");
+  if (state.currentView === "candidatePool") renderWorkspace();
+}
+
+/* =========================================================
    LOAD ONE CAMPAIGN (by its own ID, not by industry)
    ========================================================= */
 async function loadCampaign(campaignId) {
@@ -1938,6 +2226,11 @@ function renderWorkspace() {
 
   if (state.currentView === "metricsOverview") {
     ws.appendChild(renderMetricsOverviewView());
+    return;
+  }
+
+  if (state.currentView === "candidatePool") {
+    ws.appendChild(renderCandidatePoolView());
     return;
   }
 
@@ -3339,25 +3632,48 @@ function generateOverviewInsights() {
   // the local cache in sync so the page doesn't need a full reload to show
   // it as saved.
   const data = overviewInsightRows(state.allCampaigns);
-  runInsightsRequest("overviewInsightsBtn", "overviewInsightsResult", { scope: "overview", data }, (text, generatedAt) => {
+  const campaignInsightsNote = campaignInsightsGuidance(data);
+  runInsightsRequest("overviewInsightsBtn", "overviewInsightsResult", { scope: "overview", campaignInsightsNote, data }, (text, generatedAt) => {
     state.overviewInsight = { text, generatedAt };
     const btn = document.getElementById("overviewInsightsBtn");
     if (btn) btn.dataset.hasCached = "true";
   });
 }
 
-// Chronological, oldest first — needed for trend-over-time analysis
+// The saved per-campaign AI insight, if there is one. getAllCampaigns maps
+// fields to camelCase, but accept the raw SharePoint column name too.
+const CAMPAIGN_INSIGHT_MAX_CHARS = 1500;
+function savedCampaignInsight(c) {
+  const text = (c.aiInsights || c.AIInsights || "").trim();
+  if (!text) return "";
+  return text.length > CAMPAIGN_INSIGHT_MAX_CHARS ? text.slice(0, CAMPAIGN_INSIGHT_MAX_CHARS) + "…" : text;
+}
+
+// Chronological, oldest first — needed for trend-over-time analysis.
+// Each row carries that campaign's saved AI insight (when one exists) so the
+// overview/filtered insights build on the campaign-level findings, not just
+// the raw numbers.
 function overviewInsightRows(list) {
   return list.map(c => {
     const m = calcMetrics(c);
-    return {
+    const row = {
       campaignId: c.campaignId, industry: c.industry || "", status: c.status || "",
       sendDate: c.sendDate ? c.sendDate.slice(0, 10) : "",
       sent: c.sent || 0, delivered: m.delivered, opens: c.opens || 0, clicks: c.clicks || 0,
       bounces: c.bounces || 0, unsubs: c.unsubs || 0, replies: c.replies || 0,
       openRate: m.openRate, clickRate: m.clickRate, bounceRate: m.bpct
     };
+    const insight = savedCampaignInsight(c);
+    if (insight) row.campaignInsight = insight;
+    return row;
   }).sort((a, b) => (a.sendDate || "").localeCompare(b.sendDate || ""));
+}
+
+// Tells the model how to use the per-campaign insights carried in `data`.
+function campaignInsightsGuidance(rows) {
+  const n = rows.filter(r => r.campaignInsight).length;
+  if (n === 0) return "";
+  return `${n} of ${rows.length} campaigns include a "campaignInsight": the AI analysis previously generated for that individual campaign. Use these as input: draw out patterns that recur across campaigns, note where they disagree, and connect them to the metrics. Don't just repeat them one by one.`;
 }
 
 function overviewFilterKey() {
@@ -3397,6 +3713,7 @@ function generateFilteredInsights() {
   const f = sumCampaigns(filtered), fm = calcMetrics(f);
   const all = sumCampaigns(state.allCampaigns), am = calcMetrics(all);
   const totals = (t, m) => ({ sent: t.sent, delivered: m.delivered, openRate: m.openRate, clickRate: m.clickRate, bounceRate: m.bpct, unsubRate: m.unsubRate });
+  const rows = overviewInsightRows(filtered);
   runInsightsRequest("filteredInsightsBtn", "filteredInsightsResult", {
     scope: "filtered",
     save: false,
@@ -3405,7 +3722,8 @@ function generateFilteredInsights() {
     totalCampaigns: state.allCampaigns.length,
     filteredTotals: totals(f, fm),
     allCampaignsTotals: totals(all, am),
-    data: overviewInsightRows(filtered)
+    campaignInsightsNote: campaignInsightsGuidance(rows),
+    data: rows
   }, (text, generatedAt) => {
     state.filteredInsight = { key, text, generatedAt };
     const btn = document.getElementById("filteredInsightsBtn");
@@ -3449,6 +3767,10 @@ function generateCampaignInsights() {
       await callFlow(FLOW_URLS.upsertCampaign, buildCampaignPayload({ aiInsights: text, aiInsightsGeneratedAt: generatedAt }));
       c.AIInsights = text;
       c.AIInsightsGeneratedAt = generatedAt;
+      // Keep the campaign list in sync so the overview insights pick this up
+      // without a page reload.
+      const listEntry = state.allCampaigns.find(x => x.campaignId === c.Title);
+      if (listEntry) { listEntry.aiInsights = text; listEntry.aiInsightsGeneratedAt = generatedAt; }
       const btn = document.getElementById("campaignInsightsBtn");
       if (btn) btn.dataset.hasCached = "true";
     } catch (err) {
