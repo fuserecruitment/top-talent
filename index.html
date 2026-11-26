@@ -900,6 +900,7 @@ let state = {
   poolImport: null,         // Candidate Pool upload: { fileName, rows, skipped, plan, progress, ... } — this session only
   mappings: { owner: {}, category: {} }, // consultant → state/industry, Bullhorn category → industry (SharePoint-backed guide)
   mappingsLoaded: false,
+  backfill: null,           // Candidate Pool: scan of past campaigns { rows, summary, scanning, saving, result } — this session only
   overviewFilters: { industry: "", status: "", from: "", to: "", search: "" }, // Metrics Overview filters
   overallInsightsOpen: true,  // Metrics Overview: all-campaigns insights panel expanded
   filteredInsight: null,      // { key, text, generatedAt } — this session only, never saved
@@ -1666,7 +1667,8 @@ function renderCandidatePoolView() {
       <div class="branch-header-sub">Start here: upload the latest Top Talent export from Bullhorn, then build campaigns from it. ${inPool ? `${inPool} candidates are currently in the pool.` : ""}</div>
     </div>
     <div class="card">${body}</div>
-    <div class="card">${mappingPanelHtml()}</div>`;
+    <div class="card">${mappingPanelHtml()}</div>
+    <div class="card">${backfillPanelHtml()}</div>`;
   return wrap;
 }
 
@@ -1744,6 +1746,179 @@ async function runPoolImport(onlyFailed) {
   p.result = { sent: priorSent + sent, failedRows };
   await loadAllCandidates();
   toast(failedRows.length ? `Imported ${sent}; ${failedRows.length} failed` : `Imported ${sent} candidates`, failedRows.length ? "error" : "success");
+  if (state.currentView === "candidatePool") renderWorkspace();
+}
+
+/* =========================================================
+   BACKFILL FROM PAST CAMPAIGNS — a candidate's history lives in each campaign's
+   emails (branches), so scan every campaign and work out, per candidate: when
+   they were last placed (the campaign's send date), in which campaign, and the
+   industry/state of that placement. State only comes from branch names that
+   start "QLD - …" (the FY27 naming); older names like "National Underwriting"
+   carry no state. Saved with importCandidates mode "backfill", which never
+   touches the pool fields and only fills State when it's blank.
+   ========================================================= */
+const BACKFILL_CAMPAIGN_CONCURRENCY = 2;
+const BACKFILL_BRANCH_CONCURRENCY = 3;
+const RECENT_USE_WEEKS = 12;
+
+function stateFromBranchName(name) {
+  const m = (name || "").trim().match(/^(QLD|NSW|VIC|WA|SA|TAS|ACT|NT)\s+-\s/);
+  return m ? m[1] : "";
+}
+
+function backfillPanelHtml() {
+  const b = state.backfill;
+  let body = "";
+  if (!b) {
+    body = `<button class="btn btn-ghost" onclick="scanCampaignsForBackfill()">Scan past campaigns</button>`;
+  } else if (b.scanning) {
+    body = `<div class="pool-note" id="backfillProgress">${escapeHtml(b.progressText || "Starting…")}</div>
+      <div class="pool-bar"><div id="backfillBarFill" style="width:${b.pct || 0}%"></div></div>
+      <button class="btn btn-ghost btn-sm" onclick="state.backfill.cancel = true">Cancel</button>`;
+  } else {
+    const s = b.summary;
+    const sample = b.rows.slice(0, 8).map(r => `<tr><td>${escapeHtml(r.candidateId)}</td><td>${escapeHtml(r.lastUsedDate)}</td>
+      <td>${escapeHtml(r.lastUsedCampaign)}</td><td>${escapeHtml(r.industry || "—")}</td><td>${escapeHtml(r.state || "—")}</td></tr>`).join("");
+    const res = b.result;
+    body = `
+      ${b.error ? `<div class="pool-note" style="color:var(--warn);">⚠ ${escapeHtml(b.error)}</div>` : ""}
+      <div class="pool-stats">
+        <div class="pool-stat"><b>${s.campaigns}</b><span>campaigns scanned${s.skipped ? ` (${s.skipped} skipped — no send date)` : ""}</span></div>
+        <div class="pool-stat"><b>${b.rows.length}</b><span>candidates found in campaigns</span></div>
+        <div class="pool-stat"><b>${s.withState}</b><span>with a state from the email name</span></div>
+        <div class="pool-stat"><b>${s.recent}</b><span>used in the last ${RECENT_USE_WEEKS} weeks or booked ahead</span></div>
+      </div>
+      <div class="metrics-table-wrap" style="margin:8px 0;"><table class="metrics-table"><thead><tr><th>Bullhorn ID</th><th>Last used</th><th>Campaign</th><th>Industry</th><th>State</th></tr></thead><tbody>${sample}</tbody></table></div>
+      <div class="pool-note">Showing the first 8 of ${b.rows.length}, most recently used first. Last used is the campaign's send date, so a candidate booked into a future campaign shows a future date.</div>
+      <div style="display:flex;gap:8px;margin-top:10px;">
+        <button class="btn btn-primary" id="backfillSaveBtn" onclick="saveBackfill()" ${b.saving || !b.rows.length ? "disabled" : ""}>${b.saving ? "Saving…" : `Save to ${b.rows.length} candidates`}</button>
+        <button class="btn btn-ghost" onclick="state.backfill=null;renderWorkspace()" ${b.saving ? "disabled" : ""}>Discard</button>
+      </div>
+      <div class="pool-bar" id="backfillSaveBar" style="${b.saving || res ? "" : "display:none;"}"><div id="backfillSaveFill" style="width:${res ? 100 : 0}%"></div></div>
+      <div class="pool-note" id="backfillSaveText">${res ? `✅ Saved ${res.sent} candidates.${res.failed ? ` ⚠ ${res.failed} failed.` : ""}` : ""}</div>`;
+  }
+  return `
+    <details class="insights-details" ${state.backfill ? "open" : ""}>
+      <summary>🕘 Backfill from past campaigns — last used, industry &amp; state</summary>
+      <div class="pool-note" style="margin:6px 0 10px;">Reads every campaign's emails to record when each candidate was last used. This takes a few minutes. Nothing is saved until you review the results and click Save.</div>
+      ${body}
+    </details>`;
+}
+
+async function scanCampaignsForBackfill() {
+  if (state.backfill && state.backfill.scanning) return;
+  const b = state.backfill = { scanning: true, cancel: false, pct: 0, progressText: "Loading campaigns…" };
+  renderWorkspace();
+  const paint = () => {
+    const t = document.getElementById("backfillProgress"), f = document.getElementById("backfillBarFill");
+    if (t) t.textContent = b.progressText;
+    if (f) f.style.width = b.pct + "%";
+  };
+  try {
+    await loadAllCampaigns();
+    const campaigns = state.allCampaigns.filter(c => c.sendDate);
+    const skipped = state.allCampaigns.length - campaigns.length;
+    const usage = new Map(); // candidateId -> { date, campaign, industry, state }
+    let doneCampaigns = 0, branchCalls = 0, failures = 0;
+
+    const note = (candidateId, c, branchName) => {
+      const date = c.sendDate.slice(0, 10);
+      const st = stateFromBranchName(branchName);
+      const u = usage.get(candidateId);
+      if (!u || date > u.date) usage.set(candidateId, { date, campaign: c.campaignId, industry: c.industry || "", state: st });
+      else if (date === u.date && !u.state && st) u.state = st;
+    };
+
+    const scanBranch = async (c, br) => {
+      for (let attempt = 0; attempt < 2; attempt++) {
+        try {
+          const data = await callFlow(FLOW_URLS.getBranchCandidates, { branchId: br.branchId });
+          (data.candidates || []).forEach(x => { if (x.Title) note(String(x.Title), c, br.name); });
+          return;
+        } catch (err) { /* retry once */ }
+      }
+      failures++;
+    };
+
+    const scanCampaign = async (c) => {
+      let branches = [];
+      for (let attempt = 0; attempt < 2 && !branches.length; attempt++) {
+        try { branches = (await callFlow(FLOW_URLS.getCampaignState, { campaignId: c.campaignId })).branches || []; }
+        catch (err) { /* retry once */ }
+      }
+      const withCandidates = branches.filter(br => (br.candidateCount || 0) > 0);
+      let next = 0;
+      const worker = async () => {
+        while (next < withCandidates.length && !b.cancel) {
+          await scanBranch(c, withCandidates[next++]);
+          branchCalls++;
+          b.progressText = `Scanning campaign ${Math.min(doneCampaigns + 1, campaigns.length)} of ${campaigns.length} · ${branchCalls} emails read…`;
+          paint();
+        }
+      };
+      await Promise.all(Array.from({ length: BACKFILL_BRANCH_CONCURRENCY }, worker));
+      doneCampaigns++;
+      b.pct = Math.round((doneCampaigns / campaigns.length) * 100);
+      paint();
+    };
+
+    let nextC = 0;
+    const cworker = async () => { while (nextC < campaigns.length && !b.cancel) await scanCampaign(campaigns[nextC++]); };
+    await Promise.all(Array.from({ length: BACKFILL_CAMPAIGN_CONCURRENCY }, cworker));
+
+    const cutoff = new Date(Date.now() - RECENT_USE_WEEKS * 7 * 864e5).toISOString().slice(0, 10);
+    b.rows = [...usage.entries()].map(([candidateId, u]) => ({
+      candidateId, lastUsedDate: u.date, lastUsedCampaign: u.campaign, industry: u.industry, state: u.state
+    })).sort((a, z) => z.lastUsedDate.localeCompare(a.lastUsedDate));
+    b.summary = {
+      campaigns: doneCampaigns, skipped,
+      withState: b.rows.filter(r => r.state).length,
+      recent: b.rows.filter(r => r.lastUsedDate >= cutoff).length
+    };
+    if (b.cancel) b.error = `Cancelled — only ${doneCampaigns} of ${campaigns.length} campaigns were scanned, so these results are partial.`;
+    else if (failures) b.error = `${failures} email${failures === 1 ? "" : "s"} couldn't be read, so some candidates may be missing. Scan again to retry.`;
+  } catch (err) {
+    b.rows = []; b.summary = { campaigns: 0, skipped: 0, withState: 0, recent: 0 };
+    b.error = "Scan failed: " + err.message;
+  }
+  b.scanning = false;
+  if (state.currentView === "candidatePool") renderWorkspace();
+}
+
+async function saveBackfill() {
+  const b = state.backfill;
+  if (!b || b.saving || !b.rows.length) return;
+  b.saving = true; b.result = null;
+  renderWorkspace();
+  const rows = b.rows.map(r => ({ mode: "backfill", ...r }));
+  const batches = [];
+  for (let i = 0; i < rows.length; i += POOL_BATCH_SIZE) batches.push(rows.slice(i, i + POOL_BATCH_SIZE));
+  let sent = 0, failed = 0, done = 0, next = 0;
+  const paint = () => {
+    const f = document.getElementById("backfillSaveFill"), t = document.getElementById("backfillSaveText");
+    if (f) f.style.width = Math.round((done / rows.length) * 100) + "%";
+    if (t) t.textContent = `Saving… ${done} of ${rows.length}`;
+  };
+  paint();
+  const worker = async () => {
+    while (next < batches.length) {
+      const batch = batches[next++];
+      let ok = false;
+      for (let attempt = 0; attempt < 2 && !ok; attempt++) {
+        try { await callFlow(FLOW_URLS.importCandidates, { importId: "backfill-" + new Date().toISOString(), candidates: batch }); ok = true; }
+        catch (err) { console.warn("Backfill batch failed:", err.message); }
+      }
+      if (ok) sent += batch.length; else failed += batch.length;
+      done += batch.length;
+      paint();
+    }
+  };
+  await Promise.all(Array.from({ length: Math.min(POOL_BATCH_CONCURRENCY, batches.length) }, worker));
+  b.saving = false;
+  b.result = { sent, failed };
+  await loadAllCandidates();
+  toast(failed ? `Saved ${sent}; ${failed} failed` : `Saved ${sent} candidates`, failed ? "error" : "success");
   if (state.currentView === "candidatePool") renderWorkspace();
 }
 
