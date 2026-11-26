@@ -726,6 +726,10 @@
   .pool-stat b{display:block;font-size:20px;color:var(--ink);}
   .pool-stat span{font-size:11.5px;color:var(--ink-soft);}
   .pool-note{font-size:12px;color:var(--ink-soft);margin:4px 0;}
+  .map-table th,.map-table td{padding:6px 8px;font-size:12.5px;}
+  .map-table select{padding:4px 6px;font-size:12.5px;border:1.5px solid var(--line);border-radius:6px;font-family:inherit;background:#fff;}
+  .map-table tr.map-new td{background:var(--accent-soft);}
+  .map-status{font-size:11.5px;color:var(--ink-soft);white-space:nowrap;}
   .pool-bar{height:8px;border-radius:99px;background:var(--line);overflow:hidden;margin:10px 0 4px;}
   .pool-bar > div{height:100%;background:var(--accent);width:0;transition:width .2s ease;}
   .insights-details{margin-bottom:16px;}
@@ -804,7 +808,7 @@
 /* =========================================================
    CONFIG — flow URLs and fixed reference lists
    ========================================================= */
-const FLOW_URLS = { getCampaignState: "https://top-talent-proxy.marketing-1b3.workers.dev/api/getCampaignState", upsertCampaign: "https://top-talent-proxy.marketing-1b3.workers.dev/api/upsertCampaign", upsertBranch: "https://top-talent-proxy.marketing-1b3.workers.dev/api/upsertBranch", upsertCandidate: "https://top-talent-proxy.marketing-1b3.workers.dev/api/upsertCandidate", upsertBranchCandidate: "https://top-talent-proxy.marketing-1b3.workers.dev/api/upsertBranchCandidate", lockBranch: "https://top-talent-proxy.marketing-1b3.workers.dev/api/lockBranch", removeBranchCandidate: "https://top-talent-proxy.marketing-1b3.workers.dev/api/removeBranchCandidate", getRoleTitles: "https://top-talent-proxy.marketing-1b3.workers.dev/api/getRoleTitles", getMetricsInsights: "https://top-talent-proxy.marketing-1b3.workers.dev/api/getMetricsInsights", reorderBranch: "https://top-talent-proxy.marketing-1b3.workers.dev/api/reorderBranch", reorderBranchCandidate: "https://top-talent-proxy.marketing-1b3.workers.dev/api/reorderBranchCandidate", getAllCandidates: "https://top-talent-proxy.marketing-1b3.workers.dev/api/getAllCandidates", getBranchCandidates: "https://top-talent-proxy.marketing-1b3.workers.dev/api/getBranchCandidates", getAllCampaigns: "https://top-talent-proxy.marketing-1b3.workers.dev/api/getAllCampaigns", getBranchTemplates: "https://top-talent-proxy.marketing-1b3.workers.dev/api/getBranchTemplates", deleteCampaign: "https://top-talent-proxy.marketing-1b3.workers.dev/api/deleteCampaign", deleteBranch: "https://top-talent-proxy.marketing-1b3.workers.dev/api/deleteBranch", getCampaignMetricsOverview: "https://top-talent-proxy.marketing-1b3.workers.dev/api/getCampaignMetricsOverview", renameCampaign: "https://top-talent-proxy.marketing-1b3.workers.dev/api/renameCampaign", getComments: "https://top-talent-proxy.marketing-1b3.workers.dev/api/getComments", addComment: "https://top-talent-proxy.marketing-1b3.workers.dev/api/addComment", toggleCommentResolved: "https://top-talent-proxy.marketing-1b3.workers.dev/api/toggleCommentResolved", importCandidates: "https://top-talent-proxy.marketing-1b3.workers.dev/api/importCandidates" };
+const FLOW_URLS = { getCampaignState: "https://top-talent-proxy.marketing-1b3.workers.dev/api/getCampaignState", upsertCampaign: "https://top-talent-proxy.marketing-1b3.workers.dev/api/upsertCampaign", upsertBranch: "https://top-talent-proxy.marketing-1b3.workers.dev/api/upsertBranch", upsertCandidate: "https://top-talent-proxy.marketing-1b3.workers.dev/api/upsertCandidate", upsertBranchCandidate: "https://top-talent-proxy.marketing-1b3.workers.dev/api/upsertBranchCandidate", lockBranch: "https://top-talent-proxy.marketing-1b3.workers.dev/api/lockBranch", removeBranchCandidate: "https://top-talent-proxy.marketing-1b3.workers.dev/api/removeBranchCandidate", getRoleTitles: "https://top-talent-proxy.marketing-1b3.workers.dev/api/getRoleTitles", getMetricsInsights: "https://top-talent-proxy.marketing-1b3.workers.dev/api/getMetricsInsights", reorderBranch: "https://top-talent-proxy.marketing-1b3.workers.dev/api/reorderBranch", reorderBranchCandidate: "https://top-talent-proxy.marketing-1b3.workers.dev/api/reorderBranchCandidate", getAllCandidates: "https://top-talent-proxy.marketing-1b3.workers.dev/api/getAllCandidates", getBranchCandidates: "https://top-talent-proxy.marketing-1b3.workers.dev/api/getBranchCandidates", getAllCampaigns: "https://top-talent-proxy.marketing-1b3.workers.dev/api/getAllCampaigns", getBranchTemplates: "https://top-talent-proxy.marketing-1b3.workers.dev/api/getBranchTemplates", deleteCampaign: "https://top-talent-proxy.marketing-1b3.workers.dev/api/deleteCampaign", deleteBranch: "https://top-talent-proxy.marketing-1b3.workers.dev/api/deleteBranch", getCampaignMetricsOverview: "https://top-talent-proxy.marketing-1b3.workers.dev/api/getCampaignMetricsOverview", renameCampaign: "https://top-talent-proxy.marketing-1b3.workers.dev/api/renameCampaign", getComments: "https://top-talent-proxy.marketing-1b3.workers.dev/api/getComments", addComment: "https://top-talent-proxy.marketing-1b3.workers.dev/api/addComment", toggleCommentResolved: "https://top-talent-proxy.marketing-1b3.workers.dev/api/toggleCommentResolved", importCandidates: "https://top-talent-proxy.marketing-1b3.workers.dev/api/importCandidates", getMappings: "https://top-talent-proxy.marketing-1b3.workers.dev/api/getMappings", saveMapping: "https://top-talent-proxy.marketing-1b3.workers.dev/api/saveMapping" };
 
 // Must match the exact Choice values in the TopTalentCampaigns.Industry column
 const INDUSTRIES = ["Insurance", "Manufacturing", "Trades", "Infrastructure"];
@@ -894,6 +898,8 @@ let state = {
   roleTitles: [],
   allCandidates: [],
   poolImport: null,         // Candidate Pool upload: { fileName, rows, skipped, plan, progress, ... } — this session only
+  mappings: { owner: {}, category: {} }, // consultant → state/industry, Bullhorn category → industry (SharePoint-backed guide)
+  mappingsLoaded: false,
   overviewFilters: { industry: "", status: "", from: "", to: "", search: "" }, // Metrics Overview filters
   overallInsightsOpen: true,  // Metrics Overview: all-campaigns insights panel expanded
   filteredInsight: null,      // { key, text, generatedAt } — this session only, never saved
@@ -1593,7 +1599,7 @@ async function showCandidatePool() {
   document.getElementById("sidebarBranches").innerHTML = "";
   renderWorkspace();
   // Compare the upload against what's already stored, so refresh that first.
-  await loadAllCandidates();
+  await Promise.all([loadAllCandidates(), loadMappings()]);
   const p = state.poolImport;
   if (p && !p.running && !p.result) p.plan = buildPoolPlan(p.rows, p.overwrite);
   if (state.currentView === "candidatePool") renderWorkspace();
@@ -1635,7 +1641,8 @@ function renderCandidatePoolView() {
       <div class="pool-note">Status — ${statusText}</div>
       ${p.duplicates ? `<div class="pool-note">${p.duplicates} duplicate ID row${p.duplicates === 1 ? "" : "s"} in the file ignored.</div>` : ""}
       ${pl.noDotPoints ? `<div class="pool-note">⚠ ${pl.noDotPoints} candidate${pl.noDotPoints === 1 ? " has" : "s have"} no dot points yet — they'll be added with a blank title and blurb.</div>` : ""}
-      <div class="pool-note">${pl.noState} have no recognisable state · ${pl.noPromptDate} have no prompt date</div>
+      <div class="pool-note">${pl.noPromptDate} have no prompt date</div>
+      <div class="pool-note" id="poolCoverage">${poolCoverageText()}</div>
       <div class="metrics-table-wrap" style="margin:12px 0;">
         <table class="metrics-table"><thead><tr><th>Bullhorn ID</th><th>Title</th><th>State</th><th>Status</th><th>Prompt date</th><th></th></tr></thead>
         <tbody>${sample}</tbody></table>
@@ -1658,7 +1665,8 @@ function renderCandidatePoolView() {
       <div class="branch-header-title">Candidate Pool</div>
       <div class="branch-header-sub">Start here: upload the latest Top Talent export from Bullhorn, then build campaigns from it. ${inPool ? `${inPool} candidates are currently in the pool.` : ""}</div>
     </div>
-    <div class="card">${body}</div>`;
+    <div class="card">${body}</div>
+    <div class="card">${mappingPanelHtml()}</div>`;
   return wrap;
 }
 
@@ -1737,6 +1745,191 @@ async function runPoolImport(onlyFailed) {
   await loadAllCandidates();
   toast(failedRows.length ? `Imported ${sent}; ${failedRows.length} failed` : `Imported ${sent} candidates`, failedRows.length ? "error" : "success");
   if (state.currentView === "candidatePool") renderWorkspace();
+}
+
+/* =========================================================
+   MAPPING GUIDE — which state and industry each consultant (Bullhorn "owner")
+   covers, and which planner industry each Bullhorn category belongs to. Kept in
+   SharePoint so it can be edited there or here. Used to fill in a candidate's
+   blank state/industry at the point of use, so changing a mapping takes effect
+   straight away, with no re-upload. A candidate's own value always wins.
+   ========================================================= */
+const MAP_STATES = ["QLD", "NSW", "VIC", "WA", "SA", "TAS", "ACT", "NT", "ALL"];
+// Starting suggestions only — shown pre-selected until someone saves a choice.
+const CATEGORY_INDUSTRY_HINTS = {
+  "Manufacturing & Operations": "Manufacturing", "Supply Chain & Logistics": "Manufacturing",
+  "Trades & Labour": "Trades", "Insurance": "Insurance", "Financial Services": "Insurance"
+};
+let _mapRows = { owner: [], category: [] };
+
+async function loadMappings() {
+  try {
+    const data = await callFlow(FLOW_URLS.getMappings, {});
+    const m = { owner: {}, category: {} };
+    (data.mappings || []).forEach(x => {
+      const bucket = String(x.mapType || x.type || "").toLowerCase() === "owner" ? m.owner : String(x.mapType || x.type || "").toLowerCase() === "category" ? m.category : null;
+      if (bucket && x.key) bucket[x.key] = { state: x.state || "", industry: x.industry || "" };
+    });
+    state.mappings = m;
+    state.mappingsLoaded = true;
+  } catch (err) {
+    console.warn("Couldn't load the mapping guide:", err.message);
+  }
+}
+
+const splitCategories = s => (s || "").split(/\s*;\s*/).filter(Boolean);
+
+// A candidate's effective state and industry: their own state first, then the
+// consultant's; industry from the first mapped category, then the consultant's.
+function resolveCandidateProfile(c) {
+  const o = state.mappings.owner[c.owner] || {};
+  let industry = "", byCategory = false;
+  for (const cat of splitCategories(c.categories)) {
+    const m = state.mappings.category[cat];
+    if (m && m.industry) { industry = m.industry; byCategory = true; break; }
+  }
+  return {
+    state: c.state || o.state || "", stateFromOwner: !c.state && !!o.state,
+    industry: industry || o.industry || "", industryFromOwner: !industry && !!o.industry, industryFromCategory: byCategory
+  };
+}
+
+function poolCoverageText() {
+  const p = state.poolImport;
+  if (!p) return "";
+  let st = 0, stOwner = 0, ind = 0, indCat = 0, indOwner = 0;
+  p.rows.forEach(r => {
+    const x = resolveCandidateProfile(r);
+    if (x.state) { st++; if (x.stateFromOwner) stOwner++; }
+    if (x.industry) { ind++; if (x.industryFromOwner) indOwner++; else indCat++; }
+  });
+  const n = p.rows.length;
+  return `State known for ${st} of ${n} (${stOwner} from the consultant mapping) · Industry known for ${ind} of ${n} (${indCat} from category, ${indOwner} from the consultant)`;
+}
+
+function topShare(values, min = 5, share = 0.6) {
+  if (values.length < min) return "";
+  const m = {};
+  values.forEach(v => { m[v] = (m[v] || 0) + 1; });
+  const [k, n] = Object.entries(m).sort((a, b) => b[1] - a[1])[0];
+  return n / values.length >= share ? k : "";
+}
+
+// What the uploaded file suggests for an owner: their dominant state, and the
+// industry of their dominant category — only when one clearly stands out.
+function suggestOwnerMapping(owner, rows) {
+  const mine = rows.filter(r => r.owner === owner);
+  const topCat = topShare(mine.map(r => splitCategories(r.categories)[0]).filter(Boolean));
+  const catMap = state.mappings.category[topCat];
+  return {
+    state: topShare(mine.filter(r => r.state).map(r => r.state)),
+    industry: topCat ? ((catMap && catMap.industry) || CATEGORY_INDUSTRY_HINTS[topCat] || "") : ""
+  };
+}
+
+function mappingPanelHtml() {
+  const rows = state.poolImport ? state.poolImport.rows : [];
+  const ownerCount = {}, catCount = {};
+  rows.forEach(r => {
+    if (r.owner) ownerCount[r.owner] = (ownerCount[r.owner] || 0) + 1;
+    splitCategories(r.categories).forEach(c => { catCount[c] = (catCount[c] || 0) + 1; });
+  });
+  Object.keys(state.mappings.owner).forEach(k => { if (!(k in ownerCount)) ownerCount[k] = 0; });
+  Object.keys(state.mappings.category).forEach(k => { if (!(k in catCount)) catCount[k] = 0; });
+
+  const order = (type, counts) => Object.keys(counts)
+    .map(key => ({ key, count: counts[key], saved: !!state.mappings[type][key] }))
+    .sort((a, b) => (a.saved - b.saved) || (b.count - a.count) || a.key.localeCompare(b.key));
+  _mapRows = { owner: order("owner", ownerCount), category: order("category", catCount) };
+
+  const opts = (list, sel) => `<option value=""></option>` + list.map(v => `<option ${v === sel ? "selected" : ""}>${escapeHtml(v)}</option>`).join("");
+  const mark = (type, i) => `onchange="markMapUnsaved('${type}',${i})"`;
+
+  const ownerRows = _mapRows.owner.map((r, i) => {
+    const m = state.mappings.owner[r.key] || suggestOwnerMapping(r.key, rows);
+    return `<tr id="mapRow-owner-${i}" class="${r.saved ? "" : "map-new"}">
+      <td>${escapeHtml(r.key)}</td><td>${r.count || "—"}</td>
+      <td><select id="mapState-owner-${i}" ${mark("owner", i)}>${opts(MAP_STATES, m.state)}</select></td>
+      <td><select id="mapInd-owner-${i}" ${mark("owner", i)}>${opts(INDUSTRIES, m.industry)}</select></td>
+      <td><span class="map-status">${r.saved ? "Saved ✓" : "New — check &amp; save"}</span></td>
+      <td><button class="btn btn-ghost btn-sm" onclick="saveMappingRow('owner',${i})">Save</button></td></tr>`;
+  }).join("");
+
+  const catRows = _mapRows.category.map((r, i) => {
+    const m = state.mappings.category[r.key] || { industry: CATEGORY_INDUSTRY_HINTS[r.key] || "" };
+    return `<tr id="mapRow-category-${i}" class="${r.saved ? "" : "map-new"}">
+      <td>${escapeHtml(r.key)}</td><td>${r.count || "—"}</td>
+      <td><select id="mapInd-category-${i}" ${mark("category", i)}>${opts(INDUSTRIES, m.industry)}</select></td>
+      <td><span class="map-status">${r.saved ? "Saved ✓" : "New — check &amp; save"}</span></td>
+      <td><button class="btn btn-ghost btn-sm" onclick="saveMappingRow('category',${i})">Save</button></td></tr>`;
+  }).join("");
+
+  const unsaved = _mapRows.owner.filter(r => !r.saved).length + _mapRows.category.filter(r => !r.saved).length;
+  const empty = !ownerRows && !catRows;
+  return `
+    <details class="insights-details" ${unsaved ? "open" : ""}>
+      <summary>🗂 Mapping guide — consultants &amp; categories <span id="mapNeedCount" class="map-status">${unsaved ? `(${unsaved} need${unsaved === 1 ? "s" : ""} a look)` : ""}</span></summary>
+      <div class="pool-note" style="margin:6px 0 10px;">Fills in a candidate's state and industry when Bullhorn has left them blank (their own value always wins). New consultants and categories in an upload appear highlighted — pick their state and industry and save. Stored in the SharePoint "TT Mappings" list, so you can edit it there too.</div>
+      ${empty ? `<div class="pool-note">Upload an export to see the consultants and categories in it.</div>` : `
+      <div style="display:flex;justify-content:space-between;align-items:center;margin:8px 0 4px;"><b style="font-size:13px;">Consultants (Bullhorn owner)</b>
+        <button class="btn btn-ghost btn-sm" onclick="saveAllMappings()">Save all highlighted</button></div>
+      <div class="metrics-table-wrap"><table class="metrics-table map-table"><thead><tr><th>Consultant</th><th>In upload</th><th>State</th><th>Industry</th><th></th><th></th></tr></thead><tbody>${ownerRows}</tbody></table></div>
+      <b style="font-size:13px;display:block;margin:16px 0 4px;">Categories → planner industry</b>
+      <div class="metrics-table-wrap"><table class="metrics-table map-table"><thead><tr><th>Bullhorn category</th><th>In upload</th><th>Industry</th><th></th><th></th></tr></thead><tbody>${catRows}</tbody></table></div>`}
+    </details>`;
+}
+
+function markMapUnsaved(type, i) {
+  const tr = document.getElementById(`mapRow-${type}-${i}`);
+  if (!tr) return;
+  tr.classList.add("map-new");
+  tr.querySelector(".map-status").textContent = "Unsaved changes";
+}
+
+function refreshMapNeedCount() {
+  const el = document.getElementById("mapNeedCount");
+  if (!el) return;
+  const n = document.querySelectorAll(".map-table tr.map-new").length;
+  el.textContent = n ? `(${n} need${n === 1 ? "s" : ""} a look)` : "";
+  const cov = document.getElementById("poolCoverage");
+  if (cov) cov.textContent = poolCoverageText();
+}
+
+// Throws on failure; the caller decides how to tell the user.
+async function persistMappingRow(type, i) {
+  const row = _mapRows[type][i];
+  const st = type === "owner" ? document.getElementById(`mapState-owner-${i}`).value : "";
+  const ind = document.getElementById(`mapInd-${type}-${i}`).value;
+  await callFlow(FLOW_URLS.saveMapping, { mapType: type === "owner" ? "Owner" : "Category", key: row.key, state: st, industry: ind });
+  state.mappings[type][row.key] = { state: st, industry: ind };
+  row.saved = true;
+  const tr = document.getElementById(`mapRow-${type}-${i}`);
+  if (tr) { tr.classList.remove("map-new"); tr.querySelector(".map-status").textContent = "Saved ✓"; }
+}
+
+async function saveMappingRow(type, i) {
+  try { await persistMappingRow(type, i); refreshMapNeedCount(); }
+  catch (err) { toast("Couldn't save that mapping: " + err.message, "error"); }
+}
+
+async function saveAllMappings() {
+  const todo = [];
+  ["owner", "category"].forEach(type => document.querySelectorAll(`.map-table tr.map-new[id^="mapRow-${type}-"]`).forEach(tr => {
+    const i = Number(tr.id.split("-").pop());
+    const hasValue = (type === "owner" && document.getElementById(`mapState-owner-${i}`).value) || document.getElementById(`mapInd-${type}-${i}`).value;
+    if (hasValue) todo.push([type, i]);
+  }));
+  if (!todo.length) { toast("Nothing highlighted to save"); return; }
+  let failed = 0, next = 0;
+  const worker = async () => {
+    while (next < todo.length) {
+      const [type, i] = todo[next++];
+      try { await persistMappingRow(type, i); } catch (err) { failed++; }
+    }
+  };
+  await Promise.all([worker(), worker(), worker()]);
+  refreshMapNeedCount();
+  toast(failed ? `Saved ${todo.length - failed}; ${failed} failed` : `Saved ${todo.length} mappings`, failed ? "error" : "success");
 }
 
 /* =========================================================
