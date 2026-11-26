@@ -897,6 +897,7 @@ let state = {
   lockDenied: null,
   roleTitles: [],
   allCandidates: [],
+  candidatesLoaded: false,  // true once getAllCandidates has succeeded at least once
   poolImport: null,         // Candidate Pool upload: { fileName, rows, skipped, plan, progress, ... } — this session only
   mappings: { owner: {}, category: {} }, // consultant → state/industry, Bullhorn category → industry (SharePoint-backed guide)
   mappingsLoaded: false,
@@ -973,15 +974,25 @@ function fmtDate(iso) {
   return `${fmtDateOnly(iso)}, ${timePart}`;
 }
 
-async function callFlow(url, body) {
-  const res = await fetch(url, {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify(body)
-  });
-  if (!res.ok) throw new Error("Request failed (" + res.status + ")");
-  const text = await res.text();
-  try { return text ? JSON.parse(text) : {}; } catch (e) { return {}; }
+async function callFlow(url, body, timeoutMs) {
+  const ctrl = timeoutMs ? new AbortController() : null;
+  const timer = ctrl ? setTimeout(() => ctrl.abort(), timeoutMs) : null;
+  try {
+    const res = await fetch(url, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(body),
+      signal: ctrl ? ctrl.signal : undefined
+    });
+    if (!res.ok) throw new Error("Request failed (" + res.status + ")");
+    const text = await res.text();
+    try { return text ? JSON.parse(text) : {}; } catch (e) { return {}; }
+  } catch (err) {
+    if (err.name === "AbortError") throw new Error("Timed out after " + Math.round(timeoutMs / 1000) + "s");
+    throw err;
+  } finally {
+    if (timer) clearTimeout(timer);
+  }
 }
 
 /* =========================================================
@@ -1066,13 +1077,18 @@ function candidateCountText(branch) {
   return `${n} candidate${n === 1 ? "" : "s"}`;
 }
 
+// Returns true if the list loaded. On failure the list already in memory is
+// kept (rather than emptied), and state.candidatesLoaded says whether we have
+// ever had a good copy — callers that could overwrite data check it.
 async function loadAllCandidates() {
   try {
-    const data = await callFlow(FLOW_URLS.getAllCandidates, {});
+    const data = await callFlow(FLOW_URLS.getAllCandidates, {}, 150000);
     state.allCandidates = data.candidates || [];
+    state.candidatesLoaded = true;
+    return true;
   } catch (err) {
     console.warn("Couldn't load candidate list for search:", err.message);
-    state.allCandidates = [];
+    return false;
   }
 }
 
@@ -1682,7 +1698,10 @@ async function handlePoolFile(file) {
   try {
     const { rows, duplicates } = parseBullhornExport(await file.text());
     if (rows.length === 0) throw new Error("No candidates found in that file.");
-    await loadAllCandidates();
+    // Without the stored list every candidate would look new and get their title/blurb rewritten.
+    if (!(await loadAllCandidates()) && !state.candidatesLoaded) {
+      throw new Error("Couldn't load the existing candidates to compare against, so this upload can't be checked safely. Try again in a minute.");
+    }
     state.poolImport = { fileName: file.name, rows, duplicates, overwrite: false, running: false, result: null, plan: buildPoolPlan(rows, false) };
   } catch (err) {
     toast(err.message, "error");
@@ -4672,6 +4691,11 @@ async function createAndLinkCandidate(branchId) {
 
   const known = state.allCandidates.find(c => c.id === candidateId);
   const fieldsAreBlank = !currentTitle && !skills && !blurb;
+  if (fieldsAreBlank && !state.candidatesLoaded) {
+    // Saving blank fields would overwrite an existing candidate's stored title and blurb.
+    toast("The candidate list is still loading — wait a moment, or fill in the title and blurb, then try again", "error");
+    return;
+  }
   if (known && fieldsAreBlank) {
     currentTitle = known.title || "";
     skills = known.skills || "";
@@ -4857,6 +4881,11 @@ function setBulkPasteSubmitLocked(locked) {
 
 async function submitBulkPaste(branchId) {
   if (bulkPasteSubmitInFlight) return; // already processing this exact click — ignore any repeat
+  if (!state.candidatesLoaded) {
+    // Without the stored list, candidates already in the planner would look new and be overwritten.
+    toast("The candidate list is still loading — wait a moment and try again", "error");
+    return;
+  }
 
   const branch = state.branches.find(b => b.branchId === branchId);
   const linkedIds = new Set((branch.candidates || []).map(c => c.candidateId));
