@@ -2907,17 +2907,16 @@ function branchStatusBreakdown() {
   return counts;
 }
 
-// Only meaningful in the "partially there" window — no nudge needed if
-// nobody's started yet, and none needed once every branch has already
-// reached Ready for Bullhorn (the campaign itself will have followed by
-// then anyway, per maybeAdvanceCampaignStatus's all-branches rule).
-function readyForBullhornProgress() {
+// Only meaningful in the "partially there" window — no nudge needed if no
+// email has reached the stage yet, and none once every email has (the campaign
+// itself will have followed by then, per maybeAdvanceCampaignStatus).
+function stageProgress(stage) {
   const total = state.branches.length;
   if (total === 0) return null;
-  const readyIdx = STATUS_OPTIONS.indexOf("Ready for Bullhorn");
-  const readyCount = state.branches.filter(b => STATUS_OPTIONS.indexOf(b.status || "Not Started") >= readyIdx).length;
-  if (readyCount === 0 || readyCount === total) return null;
-  return { readyCount, total, remaining: total - readyCount };
+  const idx = STATUS_OPTIONS.indexOf(stage);
+  const count = state.branches.filter(b => STATUS_OPTIONS.indexOf(b.status || "Not Started") >= idx).length;
+  if (count === 0 || count === total) return null;
+  return { count, total, remaining: total - count };
 }
 
 function renderCampaignCard() {
@@ -2926,10 +2925,14 @@ function renderCampaignCard() {
   const canDelete = ["Not Started", "In Progress"].includes(status);
   const total = state.branches.length;
   const counts = branchStatusBreakdown();
-  const readyProgress = readyForBullhornProgress();
-  const readyNudgeHtml = !readyProgress ? "" : `
-    <div class="branch-ready-nudge">🔔 ${readyProgress.readyCount}/${readyProgress.total} branches ready for Bullhorn — ${readyProgress.remaining} more to go</div>
-  `;
+  // Show the furthest stage that's partly there, so it isn't doubled up.
+  const scheduledProgress = stageProgress("Scheduled");
+  const readyProgress = scheduledProgress ? null : stageProgress("Ready for Bullhorn");
+  const readyNudgeHtml = scheduledProgress
+    ? `<div class="branch-ready-nudge">🔔 ${scheduledProgress.count}/${scheduledProgress.total} emails scheduled — ${scheduledProgress.remaining} more to go</div>`
+    : readyProgress
+      ? `<div class="branch-ready-nudge">🔔 ${readyProgress.count}/${readyProgress.total} branches ready for Bullhorn — ${readyProgress.remaining} more to go</div>`
+      : "";
   const statusOverviewHtml = total === 0 ? "" : `
     <div class="branch-status-overview">
       <div class="branch-status-bar">
@@ -3722,27 +3725,28 @@ function buildBranchPayload(branch, overrides = {}) {
   }, overrides);
 }
 
-// If a branch moves to In Progress / In Review / Ready for Bullhorn / Scheduled and the
-// campaign itself hasn't caught up to that stage yet, bump the campaign's
-// status to match. This only ever moves the campaign forward, never back —
-// and Sent is deliberately excluded here since that only happens via the
-// "Mark as Sent" campaign-level action, which cascades the other direction.
-//
-// Ready for Bullhorn is a special case: unlike the other stages, the
-// campaign shouldn't claim to be "ready" until every single branch actually
-// is — one branch reaching it doesn't mean the whole campaign can move into
-// Bullhorn yet.
+// The campaign's status follows its emails' statuses, in two kinds of stage:
+//  - "Started" stages (In Progress, In Review): the campaign moves as soon as
+//    any one email gets there — work has begun / something is ready to review.
+//  - "Done" stages (Ready for Bullhorn, Scheduled, and Sent): the campaign only
+//    claims the stage once EVERY email has reached it. Otherwise a campaign
+//    would read "Scheduled" on the calendar with most of its emails not staged.
+// This only ever moves the campaign forward, never back. Sent has its own
+// path: the Mark as Sent action, or the last email being marked Sent
+// (maybeCompleteCampaignWhenAllSent).
+const ALL_EMAILS_STAGES = ["Ready for Bullhorn", "Scheduled"];
 async function maybeAdvanceCampaignStatus(newBranchStatus) {
   const rollupStatuses = ["In Progress", "In Review", "Ready for Bullhorn", "Scheduled"];
   if (!rollupStatuses.includes(newBranchStatus)) return;
   const c = state.campaign;
   if (!c) return;
 
-  if (newBranchStatus === "Ready for Bullhorn") {
-    const allBranchesReady = state.branches.length > 0 && state.branches.every(b =>
-      STATUS_OPTIONS.indexOf(b.status || "Not Started") >= STATUS_OPTIONS.indexOf("Ready for Bullhorn")
+  if (ALL_EMAILS_STAGES.includes(newBranchStatus)) {
+    const stageIdx = STATUS_OPTIONS.indexOf(newBranchStatus);
+    const allReached = state.branches.length > 0 && state.branches.every(b =>
+      STATUS_OPTIONS.indexOf(b.status || "Not Started") >= stageIdx
     );
-    if (!allBranchesReady) return;
+    if (!allReached) return;
   }
 
   const currentStatus = (c.Status && c.Status.Value) || "Not Started";
