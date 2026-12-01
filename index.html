@@ -1058,6 +1058,43 @@ function showConfirmModal({ title, message, confirmLabel, onConfirm, onCancel, w
   document.getElementById("confirmModalConfirm").onclick = () => { close(); onConfirm(); };
 }
 
+// Asks for the campaign's Bullhorn Automation link. Resolves to the link the
+// user entered, "" if they chose to skip, or null if they cancelled outright.
+function askCampaignLink({ title, message, allowCancel }) {
+  return new Promise(resolve => {
+    const existing = document.getElementById("campaignLinkModalBackdrop");
+    if (existing) existing.remove();
+    const backdrop = document.createElement("div");
+    backdrop.className = "modal-backdrop";
+    backdrop.id = "campaignLinkModalBackdrop";
+    backdrop.innerHTML = `
+      <div class="confirm-modal">
+        <h3>${title}</h3>
+        <p>${message}</p>
+        <input type="text" id="campaignLinkModalInput" placeholder="https://app.bullhornautomation.com/..." style="width:100%;margin-bottom:6px;">
+        <div id="campaignLinkModalError" style="font-size:12px;color:var(--warn);min-height:16px;margin-bottom:12px;"></div>
+        <div class="confirm-modal-actions">
+          ${allowCancel ? `<button class="btn btn-ghost btn-sm" id="campaignLinkModalCancel">Cancel</button>` : ""}
+          <button class="btn btn-ghost btn-sm" id="campaignLinkModalSkip">Skip for now</button>
+          <button class="btn btn-primary btn-sm" id="campaignLinkModalSave">Save link</button>
+        </div>
+      </div>`;
+    document.body.appendChild(backdrop);
+    const input = document.getElementById("campaignLinkModalInput");
+    input.focus();
+    const done = value => { backdrop.remove(); resolve(value); };
+    const save = () => {
+      const v = input.value.trim();
+      if (!/^https?:\/\/\S+$/i.test(v)) { document.getElementById("campaignLinkModalError").textContent = "Enter the full link, starting with https://"; return; }
+      done(v);
+    };
+    document.getElementById("campaignLinkModalSave").onclick = save;
+    document.getElementById("campaignLinkModalSkip").onclick = () => done("");
+    if (allowCancel) document.getElementById("campaignLinkModalCancel").onclick = () => done(null);
+    input.addEventListener("keydown", e => { if (e.key === "Enter") save(); });
+  });
+}
+
 function genId(prefix) {
   return prefix + "-" + Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
 }
@@ -2924,7 +2961,7 @@ function renderCampaignCard() {
     <div class="field-row">
       <div>
         <label>Status</label>
-        <select id="campaignStatus" onchange="toggleCampaignLinkEnabled()">
+        <select id="campaignStatus" onchange="toggleCampaignLinkEnabled()" ${status === "Sent" ? 'disabled title="This campaign has been sent, so its status can no longer be changed"' : ""}>
           ${STATUS_OPTIONS.map(s => `<option ${s === status ? "selected" : ""}>${s}</option>`).join("")}
         </select>
       </div>
@@ -3001,6 +3038,33 @@ function confirmMarkCampaignSent(campaignId) {
   });
 }
 
+// Once a campaign goes out, its name carries the date it was sent rather than
+// the date it was created: "TT - Insurance - 26/11/2026" becomes the Send
+// Date. Only names in that standard form are touched — a hand-typed name is
+// left exactly as written. Returns the campaign's name afterwards.
+async function renameCampaignForSend(oldId) {
+  const c = state.campaign;
+  const m = oldId.match(/^(TT - .+ - )\d{2}\/\d{2}\/\d{4}(?: \(\d+\))?$/);
+  const sd = c && c.SendDate ? c.SendDate.slice(0, 10).match(/^(\d{4})-(\d{2})-(\d{2})$/) : null;
+  if (!m || !sd) return { name: oldId, failed: false };
+  const base = `${m[1]}${sd[3]}/${sd[2]}/${sd[1]}`;
+  const taken = new Set(state.allCampaigns.map(x => x.campaignId).filter(id => id !== oldId));
+  let newId = base, n = 2;
+  while (taken.has(newId)) newId = `${base} (${n++})`;
+  if (newId === oldId) return { name: oldId, failed: false };
+  try {
+    const result = await callFlow(FLOW_URLS.renameCampaign, { oldCampaignId: oldId, newCampaignId: newId });
+    if (result.success === false) {
+      toast(result.error || "Marked as sent, but couldn't rename the campaign", "error");
+      return { name: oldId, failed: true };
+    }
+    return { name: newId, failed: false };
+  } catch (err) {
+    toast("Marked as sent, but couldn't rename the campaign: " + err.message, "error");
+    return { name: oldId, failed: true };
+  }
+}
+
 async function markCampaignSent(campaignId) {
   await withLoading("Marking campaign as sent…", async () => {
     try {
@@ -3008,13 +3072,39 @@ async function markCampaignSent(campaignId) {
       for (const branch of state.branches) {
         await callFlow(FLOW_URLS.upsertBranch, buildBranchPayload(branch, { status: "Sent" }));
       }
-      toast("Campaign and all branches marked as Sent", "success");
+      const renamed = await renameCampaignForSend(campaignId);
+      const finalName = renamed.name;
+      if (!renamed.failed) toast(finalName !== campaignId ? `Marked as Sent — renamed to ${finalName}` : "Campaign and all branches marked as Sent", "success");
       await loadAllCampaigns();
-      await loadCampaign(campaignId);
+      await loadCampaign(finalName);
     } catch (err) {
       toast("Couldn't mark campaign as sent: " + err.message, "error");
     }
   });
+}
+
+// When the last email in a campaign reaches Scheduled — every branch is now at
+// Scheduled or beyond — ask for the campaign's Bullhorn link if it hasn't got
+// one. Skipping is remembered for this session so it isn't nagged on every save.
+let _linkPromptSkipped = null;
+async function maybePromptCampaignLink() {
+  const c = state.campaign;
+  if (!c || (c.CampaignLink || "").trim() || _linkPromptSkipped === c.Title) return;
+  const scheduledIdx = STATUS_OPTIONS.indexOf("Scheduled");
+  const allScheduled = state.branches.length > 0 && state.branches.every(b => STATUS_OPTIONS.indexOf(b.status || "Not Started") >= scheduledIdx);
+  if (!allScheduled) return;
+  const link = await askCampaignLink({
+    title: "All emails are scheduled — add the campaign link",
+    message: "Paste the Bullhorn Automation link for this campaign so it can be opened from the planner and the Metrics pages."
+  });
+  if (!link) { _linkPromptSkipped = c.Title; return; }
+  try {
+    await callFlow(FLOW_URLS.upsertCampaign, buildCampaignPayload({ campaignLink: link }));
+    c.CampaignLink = link;
+    toast("Campaign link saved", "success");
+  } catch (err) {
+    toast("Couldn't save the campaign link: " + err.message, "error");
+  }
 }
 
 // A campaign/branch left at these values hasn't really been worked on yet.
@@ -3058,10 +3148,24 @@ async function saveCampaign() {
   let status = document.getElementById("campaignStatus").value;
   const sendDate = document.getElementById("campaignSendDate").value;
   const notes = document.getElementById("campaignNotes").value;
-  const campaignLink = document.getElementById("campaignLink").value;
+  let campaignLink = document.getElementById("campaignLink").value;
+
+  // Once sent, the status is final.
+  if (oldStatus === "Sent") status = "Sent";
 
   if (status === "Not Started" && !campaignIsAtDefaults(notes, campaignLink)) {
     status = "In Progress";
+  }
+
+  // Moving to Scheduled: ask for the campaign link first if there isn't one yet.
+  if (status === "Scheduled" && oldStatus !== "Scheduled" && !campaignLink.trim()) {
+    const link = await askCampaignLink({
+      title: "Add the campaign link",
+      message: "This campaign is being marked as Scheduled. Paste its Bullhorn Automation link so it can be opened from the planner and the Metrics pages.",
+      allowCancel: true
+    });
+    if (link === null) return; // cancelled — leave the campaign as it was
+    if (link) { campaignLink = link; document.getElementById("campaignLink").value = link; }
   }
 
   await withLoading("Saving campaign…", async () => {
@@ -3098,8 +3202,11 @@ async function saveCampaign() {
         toast("Campaign saved", "success");
       }
       state.hasUnsavedChanges = false;
+      // Sent from the dropdown rather than the Mark as Sent button: same result,
+      // so the campaign gets its send-date name here too.
+      const finalName = (status === "Sent" && oldStatus !== "Sent") ? (await renameCampaignForSend(c.Title)).name : c.Title;
       await loadAllCampaigns();
-      await loadCampaign(c.Title);
+      await loadCampaign(finalName);
     } catch (err) {
       toast("Save failed: " + err.message, "error");
     }
@@ -3230,7 +3337,7 @@ function renderComposeTab(branch, isDenied) {
         </div>
         <div>
           <label>Branch Status</label>
-          <select id="branchStatus-${branch.branchId}" ${dis}>
+          <select id="branchStatus-${branch.branchId}" ${dis || (branch.status === "Sent" ? 'disabled title="This email has been sent, so its status can no longer be changed"' : "")}>
             ${STATUS_OPTIONS.map(s => `<option ${s === (branch.status || "Not Started") ? "selected" : ""}>${s}</option>`).join("")}
           </select>
         </div>
@@ -3739,6 +3846,7 @@ async function markBranchScheduled(branchId) {
       toast("Couldn't update this branch: " + err.message, "error");
     }
   });
+  await maybePromptCampaignLink();
 }
 
 async function saveBranch(branchId) {
@@ -3758,6 +3866,7 @@ async function saveBranch(branchId) {
   const notes = document.getElementById(`branchNotes-${branchId}`).value;
   const pendingCandidateIds = document.getElementById(`branchPendingIds-${branchId}`).value;
   syncAbVariantsFromDom(branchId); // capture any edited variant label/subject fields
+  if (branch.status === "Sent") status = "Sent"; // once sent, the status is final
 
   // Also pick up any edited candidate fields sitting on screen right now —
   // "Save Branch Details" should be the one action that saves everything
@@ -3786,6 +3895,7 @@ async function saveBranch(branchId) {
     status = "In Progress";
   }
 
+  let savedAsScheduled = false;
   await withLoading("Saving branch…", async () => {
     try {
       await callFlow(FLOW_URLS.upsertBranch, buildBranchPayload(branch, {
@@ -3819,10 +3929,12 @@ async function saveBranch(branchId) {
       state.hasUnsavedChanges = false;
       renderSidebarBranches();
       renderWorkspace(); // status may have changed, which also affects whether Delete Branch is enabled
+      savedAsScheduled = status === "Scheduled";
     } catch (err) {
       toast("Save failed: " + err.message, "error");
     }
   });
+  if (savedAsScheduled) await maybePromptCampaignLink();
 }
 
 function confirmDeleteBranch(branchId) {
