@@ -734,6 +734,7 @@
   .pool-bar > div{height:100%;background:var(--accent);width:0;transition:width .2s ease;}
   .insights-details{margin-bottom:16px;}
   .insights-details summary{cursor:pointer;font-size:13px;font-weight:700;color:var(--ink);}
+  .insights-meta{font-weight:400;color:var(--ink-soft);font-size:12px;margin-left:6px;}
   .filtered-insights{margin-bottom:16px;}
   .filtered-insights-head{font-size:12.5px;margin-bottom:6px;}
   .filtered-insights-head span{display:block;color:var(--ink-soft);font-size:12px;margin-top:2px;}
@@ -904,6 +905,8 @@ let state = {
   backfill: null,           // Candidate Pool: scan of past campaigns { rows, summary, scanning, saving, result } — this session only
   overviewFilters: { industry: "", status: "", from: "", to: "", search: "" }, // Metrics Overview filters
   overallInsightsOpen: true,  // Metrics Overview: all-campaigns insights panel expanded
+  filteredInsightsOpen: false, // Metrics Overview: filtered-view insights panel expanded
+  campaignInsightsOpen: false, // per-campaign Metrics tab: insights panel expanded
   filteredInsight: null,      // { key, text, generatedAt } — this session only, never saved
   allCampaigns: [],         // every campaign, for the sidebar list
   industryFilter: "",       // "" = show all industries in the sidebar list
@@ -1492,7 +1495,7 @@ function renderMetricsOverviewView() {
     </div>
     <div class="card">
       <details class="insights-details" ${state.overallInsightsOpen ? "open" : ""} ontoggle="state.overallInsightsOpen = this.open">
-        <summary>✨ AI Insights — all campaigns</summary>
+        <summary>✨ AI Insights — all campaigns <span class="insights-meta" id="overviewInsightsResultMeta">${insightsMeta(overviewHasCached, cachedOverview && cachedOverview.generatedAt)}</span></summary>
         <div style="font-size:12px;color:var(--ink-soft);margin:6px 0 8px;">Saved summary of every campaign, regardless of the filters below.</div>
         <button class="btn btn-ghost btn-sm" id="overviewInsightsBtn" data-has-cached="${overviewHasCached}" onclick="generateOverviewInsights()" style="margin-bottom:4px;">${overviewHasCached ? "🔄 Regenerate Insights" : "✨ Get AI Insights"}</button>
         <div class="ai-insights-box" id="overviewInsightsResult" style="${overviewHasCached ? "display:block;" : ""}">${overviewHasCached ? renderInsightsBoxContent(cachedOverview.text, cachedOverview.generatedAt) : ""}</div>
@@ -4141,6 +4144,13 @@ function renderMarkdownLite(rawText) {
   return html;
 }
 
+// Short status shown next to an insights panel's title, so it's clear what's
+// inside before expanding it.
+function insightsMeta(hasInsight, generatedAtIso) {
+  if (!hasInsight) return "· not generated yet";
+  return generatedAtIso ? `· generated ${fmtDateOnly(generatedAtIso)}` : "· saved";
+}
+
 function renderInsightsBoxContent(text, generatedAtIso) {
   const when = generatedAtIso ? new Date(generatedAtIso).toLocaleString() : "";
   const caption = when ? `<div style="font-size:11px;color:var(--ink-soft);margin-bottom:8px;">Generated ${escapeHtml(when)}</div>` : "";
@@ -4153,12 +4163,17 @@ async function runInsightsRequest(btnId, resultId, payload, onSuccess) {
   if (btn) { btn.disabled = true; btn.textContent = "Thinking…"; }
   resultBox.style.display = "block";
   resultBox.innerHTML = `<span class="spinner dark"></span> Generating insights…`;
+  // Open the panel so the progress, and then the result (or error), are visible.
+  const panel = resultBox.closest("details");
+  if (panel && !panel.open) panel.open = true;
 
   try {
     const result = await callFlow(FLOW_URLS.getMetricsInsights, payload);
     const text = (result.insight || "No insights returned.").trim();
     const generatedAt = new Date().toISOString();
     resultBox.innerHTML = renderInsightsBoxContent(text, generatedAt);
+    const meta = document.getElementById(resultId + "Meta");
+    if (meta) meta.textContent = insightsMeta(true, generatedAt);
     if (onSuccess) await onSuccess(text, generatedAt);
   } catch (err) {
     resultBox.innerHTML = `<span style="color:var(--warn);">Couldn't generate insights: ${escapeHtml(err.message)}</span>`;
@@ -4240,12 +4255,13 @@ function filteredInsightsHtml(filtered) {
   if (!overviewFiltersActive() || filtered.length === 0) return "";
   const cached = state.filteredInsight && state.filteredInsight.key === overviewFilterKey() ? state.filteredInsight : null;
   return `
-    <div class="filtered-insights">
-      <div class="filtered-insights-head"><b>AI Insights — this filtered view</b>
+    <details class="insights-details filtered-insights" ${state.filteredInsightsOpen ? "open" : ""} ontoggle="state.filteredInsightsOpen = this.open">
+      <summary>✨ AI Insights — this filtered view <span class="insights-meta" id="filteredInsightsResultMeta">${insightsMeta(!!cached, cached && cached.generatedAt)}</span></summary>
+      <div class="filtered-insights-head">
         <span>Not saved. Generated on demand for ${filtered.length} campaign${filtered.length === 1 ? "" : "s"} (${escapeHtml(describeOverviewFilters())}) and gone when you leave this page.</span></div>
       <button class="btn btn-ghost btn-sm" id="filteredInsightsBtn" data-has-cached="${!!cached}" onclick="generateFilteredInsights()" style="margin-bottom:4px;">${cached ? "🔄 Regenerate Insights" : "✨ Get insights for this view"}</button>
       <div class="ai-insights-box" id="filteredInsightsResult" style="${cached ? "display:block;" : ""}">${cached ? renderInsightsBoxContent(cached.text, cached.generatedAt) : ""}</div>
-    </div>`;
+    </details>`;
 }
 
 function generateFilteredInsights() {
@@ -4346,8 +4362,11 @@ function renderMetricsView() {
   card.className = "card";
   card.innerHTML = `
     <div id="metricsTotalsBar"></div>
-    <button class="btn btn-ghost btn-sm" id="campaignInsightsBtn" data-has-cached="${hasCached}" onclick="generateCampaignInsights()" style="margin-bottom:4px;">${hasCached ? "🔄 Regenerate Insights" : "✨ Get AI Insights"}</button>
-    <div class="ai-insights-box" id="campaignInsightsResult" style="${hasCached ? "display:block;" : ""}">${hasCached ? renderInsightsBoxContent(c.AIInsights, c.AIInsightsGeneratedAt) : ""}</div>
+    <details class="insights-details" ${state.campaignInsightsOpen ? "open" : ""} ontoggle="state.campaignInsightsOpen = this.open">
+      <summary>✨ AI Insights <span class="insights-meta" id="campaignInsightsResultMeta">${insightsMeta(hasCached, c.AIInsightsGeneratedAt)}</span></summary>
+      <button class="btn btn-ghost btn-sm" id="campaignInsightsBtn" data-has-cached="${hasCached}" onclick="generateCampaignInsights()" style="margin:6px 0 4px;">${hasCached ? "🔄 Regenerate Insights" : "✨ Get AI Insights"}</button>
+      <div class="ai-insights-box" id="campaignInsightsResult" style="${hasCached ? "display:block;" : ""}">${hasCached ? renderInsightsBoxContent(c.AIInsights, c.AIInsightsGeneratedAt) : ""}</div>
+    </details>
     <div class="metrics-table-wrap">
       <table class="metrics-table">
         <thead>
