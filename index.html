@@ -3083,6 +3083,26 @@ async function markCampaignSent(campaignId) {
   });
 }
 
+// When the last email in a campaign is marked Sent on its own (rather than via
+// Mark as Sent, which sets everything at once), the campaign is Sent too —
+// same result as Mark as Sent, including the send-date name.
+async function maybeCompleteCampaignWhenAllSent() {
+  const c = state.campaign;
+  if (!c || ((c.Status && c.Status.Value) || "") === "Sent") return;
+  if (!state.branches.length || !state.branches.every(b => b.status === "Sent")) return;
+  await withLoading("Every email is Sent — marking the campaign as Sent…", async () => {
+    try {
+      await callFlow(FLOW_URLS.upsertCampaign, buildCampaignPayload({ status: "Sent" }));
+      const renamed = await renameCampaignForSend(c.Title);
+      if (!renamed.failed) toast(renamed.name !== c.Title ? `Every email is Sent — campaign marked as Sent and renamed to ${renamed.name}` : "Every email is Sent — campaign marked as Sent", "success");
+      await loadAllCampaigns();
+      await loadCampaign(renamed.name);
+    } catch (err) {
+      toast("Every email is Sent, but the campaign's status couldn't be updated: " + err.message, "error");
+    }
+  });
+}
+
 // When the last email in a campaign reaches Scheduled — every branch is now at
 // Scheduled or beyond — ask for the campaign's Bullhorn link if it hasn't got
 // one. Skipping is remembered for this session so it isn't nagged on every save.
@@ -3895,7 +3915,7 @@ async function saveBranch(branchId) {
     status = "In Progress";
   }
 
-  let savedAsScheduled = false;
+  let savedAsScheduled = false, savedAsSent = false;
   await withLoading("Saving branch…", async () => {
     try {
       await callFlow(FLOW_URLS.upsertBranch, buildBranchPayload(branch, {
@@ -3930,10 +3950,12 @@ async function saveBranch(branchId) {
       renderSidebarBranches();
       renderWorkspace(); // status may have changed, which also affects whether Delete Branch is enabled
       savedAsScheduled = status === "Scheduled";
+      savedAsSent = status === "Sent";
     } catch (err) {
       toast("Save failed: " + err.message, "error");
     }
   });
+  if (savedAsSent) await maybeCompleteCampaignWhenAllSent();
   if (savedAsScheduled) await maybePromptCampaignLink();
 }
 
