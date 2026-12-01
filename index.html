@@ -1058,9 +1058,10 @@ function showConfirmModal({ title, message, confirmLabel, onConfirm, onCancel, w
   document.getElementById("confirmModalConfirm").onclick = () => { close(); onConfirm(); };
 }
 
-// Asks for the campaign's Bullhorn Automation link. Resolves to the link the
-// user entered, "" if they chose to skip, or null if they cancelled outright.
-function askCampaignLink({ title, message, allowCancel }) {
+// Asks for the campaign's Bullhorn Automation link. It's mandatory: resolves to
+// the link the user entered, or null if they cancelled (in which case the
+// caller must not go ahead with the status change that needed it).
+function askCampaignLink({ title, message }) {
   return new Promise(resolve => {
     const existing = document.getElementById("campaignLinkModalBackdrop");
     if (existing) existing.remove();
@@ -1074,8 +1075,7 @@ function askCampaignLink({ title, message, allowCancel }) {
         <input type="text" id="campaignLinkModalInput" placeholder="https://app.bullhornautomation.com/..." style="width:100%;margin-bottom:6px;">
         <div id="campaignLinkModalError" style="font-size:12px;color:var(--warn);min-height:16px;margin-bottom:12px;"></div>
         <div class="confirm-modal-actions">
-          ${allowCancel ? `<button class="btn btn-ghost btn-sm" id="campaignLinkModalCancel">Cancel</button>` : ""}
-          <button class="btn btn-ghost btn-sm" id="campaignLinkModalSkip">Skip for now</button>
+          <button class="btn btn-ghost btn-sm" id="campaignLinkModalCancel">Cancel</button>
           <button class="btn btn-primary btn-sm" id="campaignLinkModalSave">Save link</button>
         </div>
       </div>`;
@@ -1089,8 +1089,7 @@ function askCampaignLink({ title, message, allowCancel }) {
       done(v);
     };
     document.getElementById("campaignLinkModalSave").onclick = save;
-    document.getElementById("campaignLinkModalSkip").onclick = () => done("");
-    if (allowCancel) document.getElementById("campaignLinkModalCancel").onclick = () => done(null);
+    document.getElementById("campaignLinkModalCancel").onclick = () => done(null);
     input.addEventListener("keydown", e => { if (e.key === "Enter") save(); });
   });
 }
@@ -2974,7 +2973,7 @@ function renderCampaignCard() {
       </div>
     </div>
     <label>Campaign Link</label>
-    <input type="text" id="campaignLink" value="${c.CampaignLink || ""}" placeholder="https://app.bullhornautomation.com/..." ${status === "Scheduled" ? "" : "disabled"}>
+    <input type="text" id="campaignLink" value="${c.CampaignLink || ""}" placeholder="https://app.bullhornautomation.com/..." ${["Scheduled", "Sent"].includes(status) ? "" : "disabled"}>
     <label>Notes</label>
     <textarea id="campaignNotes">${c.Notes || ""}</textarea>
     <button class="btn btn-primary btn-sm" onclick="saveCampaign()">Save Campaign</button>
@@ -3069,6 +3068,7 @@ async function renameCampaignForSend(oldId) {
 }
 
 async function markCampaignSent(campaignId) {
+  if (!(await requireCampaignLink("Add the campaign link to mark it as Sent", LINK_REQUIRED_MESSAGE + "marked as Sent."))) return;
   await withLoading("Marking campaign as sent…", async () => {
     try {
       await callFlow(FLOW_URLS.upsertCampaign, buildCampaignPayload({ status: "Sent" }));
@@ -3106,29 +3106,36 @@ async function maybeCompleteCampaignWhenAllSent() {
   });
 }
 
-// When the last email in a campaign reaches Scheduled — every branch is now at
-// Scheduled or beyond — ask for the campaign's Bullhorn link if it hasn't got
-// one. Skipping is remembered for this session so it isn't nagged on every save.
-let _linkPromptSkipped = null;
-async function maybePromptCampaignLink() {
+// The campaign's Bullhorn link is mandatory by the time the campaign is
+// Scheduled or Sent. Every path that would take the campaign there asks for it
+// FIRST, and stops if it isn't given — so a missing link can never be skipped
+// past. Resolves true if the campaign has a link (already, or just saved).
+async function requireCampaignLink(title, message) {
   const c = state.campaign;
-  if (!c || (c.CampaignLink || "").trim() || _linkPromptSkipped === c.Title) return;
-  const scheduledIdx = STATUS_OPTIONS.indexOf("Scheduled");
-  const allScheduled = state.branches.length > 0 && state.branches.every(b => STATUS_OPTIONS.indexOf(b.status || "Not Started") >= scheduledIdx);
-  if (!allScheduled) return;
-  const link = await askCampaignLink({
-    title: "All emails are scheduled — add the campaign link",
-    message: "Paste the Bullhorn Automation link for this campaign so it can be opened from the planner and the Metrics pages."
-  });
-  if (!link) { _linkPromptSkipped = c.Title; return; }
+  if (!c) return false;
+  if ((c.CampaignLink || "").trim()) return true;
+  const link = await askCampaignLink({ title, message });
+  if (!link) return false;
   try {
     await callFlow(FLOW_URLS.upsertCampaign, buildCampaignPayload({ campaignLink: link }));
     c.CampaignLink = link;
-    toast("Campaign link saved", "success");
+    return true;
   } catch (err) {
     toast("Couldn't save the campaign link: " + err.message, "error");
+    return false;
   }
 }
+
+// True if every OTHER email in the campaign is already at (or past) the stage —
+// i.e. this is the email that would complete it.
+function isLastEmailToReach(branchId, stage) {
+  const idx = STATUS_OPTIONS.indexOf(stage);
+  return state.branches.length > 0 && state.branches.every(b =>
+    b.branchId === branchId || STATUS_OPTIONS.indexOf(b.status || "Not Started") >= idx
+  );
+}
+
+const LINK_REQUIRED_MESSAGE = "Paste the Bullhorn Automation link for this campaign so it can be opened from the planner and the Metrics pages. It's required before the campaign can be ";
 
 // A campaign/branch left at these values hasn't really been worked on yet.
 // If someone edits anything beyond this while status is still "Not Started",
@@ -3162,7 +3169,7 @@ function toggleCampaignLinkEnabled() {
   const statusSel = document.getElementById("campaignStatus");
   const linkInput = document.getElementById("campaignLink");
   if (!statusSel || !linkInput) return;
-  linkInput.disabled = statusSel.value !== "Scheduled";
+  linkInput.disabled = !["Scheduled", "Sent"].includes(statusSel.value);
 }
 
 async function saveCampaign() {
@@ -3180,15 +3187,16 @@ async function saveCampaign() {
     status = "In Progress";
   }
 
-  // Moving to Scheduled: ask for the campaign link first if there isn't one yet.
-  if (status === "Scheduled" && oldStatus !== "Scheduled" && !campaignLink.trim()) {
+  // Moving to Scheduled or Sent: the campaign link is mandatory, so ask for it
+  // first if there isn't one yet. Cancelling leaves the campaign as it was.
+  if ((status === "Scheduled" || status === "Sent") && status !== oldStatus && !campaignLink.trim()) {
     const link = await askCampaignLink({
-      title: "Add the campaign link",
-      message: "This campaign is being marked as Scheduled. Paste its Bullhorn Automation link so it can be opened from the planner and the Metrics pages.",
-      allowCancel: true
+      title: `Add the campaign link to mark it as ${status}`,
+      message: LINK_REQUIRED_MESSAGE + `marked as ${status}.`
     });
-    if (link === null) return; // cancelled — leave the campaign as it was
-    if (link) { campaignLink = link; document.getElementById("campaignLink").value = link; }
+    if (!link) return;
+    campaignLink = link;
+    document.getElementById("campaignLink").value = link;
   }
 
   await withLoading("Saving campaign…", async () => {
@@ -3856,6 +3864,11 @@ async function markBranchScheduled(branchId) {
     return;
   }
 
+  // The last email to be scheduled takes the whole campaign to Scheduled, which
+  // needs the campaign link — ask first, and don't schedule if it isn't given.
+  if (isLastEmailToReach(branchId, "Scheduled") &&
+      !(await requireCampaignLink("Add the campaign link to schedule the last email", LINK_REQUIRED_MESSAGE + "marked as Scheduled."))) return;
+
   await autoSaveBranchIfDirty();
 
   await withLoading("Marking email as scheduled…", async () => {
@@ -3870,7 +3883,6 @@ async function markBranchScheduled(branchId) {
       toast("Couldn't update this branch: " + err.message, "error");
     }
   });
-  await maybePromptCampaignLink();
 }
 
 async function saveBranch(branchId) {
@@ -3919,7 +3931,14 @@ async function saveBranch(branchId) {
     status = "In Progress";
   }
 
-  let savedAsScheduled = false, savedAsSent = false;
+  // The last email to reach Scheduled or Sent takes the whole campaign there,
+  // which needs the campaign link — ask first, and save nothing if it isn't given.
+  if (status !== branch.status && (status === "Scheduled" || status === "Sent") && isLastEmailToReach(branchId, status) &&
+      !(await requireCampaignLink(
+        status === "Sent" ? "Add the campaign link to mark the last email as Sent" : "Add the campaign link to schedule the last email",
+        LINK_REQUIRED_MESSAGE + `marked as ${status}.`))) return;
+
+  let savedAsSent = false;
   await withLoading("Saving branch…", async () => {
     try {
       await callFlow(FLOW_URLS.upsertBranch, buildBranchPayload(branch, {
@@ -3953,14 +3972,12 @@ async function saveBranch(branchId) {
       state.hasUnsavedChanges = false;
       renderSidebarBranches();
       renderWorkspace(); // status may have changed, which also affects whether Delete Branch is enabled
-      savedAsScheduled = status === "Scheduled";
       savedAsSent = status === "Sent";
     } catch (err) {
       toast("Save failed: " + err.message, "error");
     }
   });
   if (savedAsSent) await maybeCompleteCampaignWhenAllSent();
-  if (savedAsScheduled) await maybePromptCampaignLink();
 }
 
 function confirmDeleteBranch(branchId) {
