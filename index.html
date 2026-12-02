@@ -1981,7 +1981,9 @@ function backfillPanelHtml() {
       <button class="btn btn-ghost btn-sm" onclick="state.backfill.cancel = true">Cancel</button>`;
   } else {
     const s = b.summary;
-    const sample = b.rows.slice(0, 8).map(r => `<tr><td>${escapeHtml(r.candidateId)}</td><td>${escapeHtml(r.lastUsedDate)}</td>
+    const pending = b.pending || [];
+    const upToDate = b.compareFailed ? 0 : b.rows.length - pending.length - (b.notInList || 0);
+    const sample = pending.slice(0, 8).map(r => `<tr><td>${escapeHtml(r.candidateId)}</td><td>${escapeHtml(r.lastUsedDate)}</td>
       <td>${escapeHtml(r.lastUsedCampaign)}</td><td>${escapeHtml(r.industry || "—")}</td><td>${escapeHtml(r.state || "—")}</td></tr>`).join("");
     const res = b.result;
     body = `
@@ -1989,13 +1991,17 @@ function backfillPanelHtml() {
       <div class="pool-stats">
         <div class="pool-stat"><b>${s.campaigns}</b><span>campaigns scanned${s.skipped ? ` (${s.skipped} skipped — no send date)` : ""}</span></div>
         <div class="pool-stat"><b>${b.rows.length}</b><span>candidates found in campaigns</span></div>
+        <div class="pool-stat"><b>${pending.length}</b><span>to save${b.compareFailed ? "" : " (new or changed)"}</span></div>
+        ${b.compareFailed ? "" : `<div class="pool-stat"><b>${upToDate}</b><span>already saved — nothing to do</span></div>`}
         <div class="pool-stat"><b>${s.withState}</b><span>with a state from the email name</span></div>
         <div class="pool-stat"><b>${s.recent}</b><span>used in the last ${RECENT_USE_WEEKS} weeks or booked ahead</span></div>
       </div>
-      <div class="metrics-table-wrap" style="margin:8px 0;"><table class="metrics-table"><thead><tr><th>Bullhorn ID</th><th>Last used</th><th>Campaign</th><th>Industry</th><th>State</th></tr></thead><tbody>${sample}</tbody></table></div>
-      <div class="pool-note">Showing the first 8 of ${b.rows.length}, most recently used first. Last used is the campaign's send date, so a candidate booked into a future campaign shows a future date.</div>
+      ${b.compareFailed ? `<div class="pool-note" style="color:var(--warn);">⚠ Couldn't check which candidates are already saved, so all of them are listed. Saving again is harmless — it just rewrites the same values.</div>` : ""}
+      ${pending.length ? `<div class="metrics-table-wrap" style="margin:8px 0;"><table class="metrics-table"><thead><tr><th>Bullhorn ID</th><th>Last used</th><th>Campaign</th><th>Industry</th><th>State</th></tr></thead><tbody>${sample}</tbody></table></div>
+      <div class="pool-note">Showing the first ${Math.min(8, pending.length)} of ${pending.length} still to save, most recently used first. Last used is the campaign's send date, so a candidate booked into a future campaign shows a future date.</div>`
+      : `<div class="pool-note">✅ Everything found in campaigns is already saved — there's nothing to save.</div>`}
       <div style="display:flex;gap:8px;margin-top:10px;">
-        <button class="btn btn-primary" id="backfillSaveBtn" onclick="saveBackfill()" ${b.saving || !b.rows.length ? "disabled" : ""}>${b.saving ? "Saving…" : `Save to ${b.rows.length} candidates`}</button>
+        <button class="btn btn-primary" id="backfillSaveBtn" onclick="saveBackfill()" ${b.saving || !pending.length ? "disabled" : ""}>${b.saving ? "Saving…" : `Save to ${pending.length} candidate${pending.length === 1 ? "" : "s"}`}</button>
         <button class="btn btn-ghost" onclick="state.backfill=null;renderWorkspace()" ${b.saving ? "disabled" : ""}>Discard</button>
       </div>
       <div class="pool-bar" id="backfillSaveBar" style="${b.saving || res ? "" : "display:none;"}"><div id="backfillSaveFill" style="width:${res ? 100 : 0}%"></div></div>
@@ -2004,9 +2010,30 @@ function backfillPanelHtml() {
   return `
     <details class="insights-details" ${state.backfill ? "open" : ""}>
       <summary>🕘 Backfill from past campaigns — last used, industry &amp; state</summary>
-      <div class="pool-note" style="margin:6px 0 10px;">Reads every campaign's emails to record when each candidate was last used. This takes a few minutes. Nothing is saved until you review the results and click Save.</div>
+      <div class="pool-note" style="margin:6px 0 10px;">Reads every campaign's emails to record when each candidate was last used. This takes a few minutes. Nothing is saved until you review the results and click Save, and candidates whose saved details already match are left out.</div>
       ${body}
     </details>`;
+}
+
+// Works out which scanned candidates still need saving: those whose stored last
+// used date / campaign / industry differ from the scan, or whose state is blank
+// and the scan has one (the flow only ever fills a blank state, so a different
+// stored state is left alone and isn't counted). `listOk` says whether the
+// stored list was freshly loaded; if not, `fallback` stays listed rather than
+// guessing that it's saved.
+function computeBackfillPending(b, listOk, fallback) {
+  b.compareFailed = !listOk;
+  b.notInList = 0;
+  if (!listOk) { b.pending = fallback; return; }
+  const stored = new Map(state.allCandidates.map(c => [String(c.id), c]));
+  b.pending = b.rows.filter(r => {
+    const c = stored.get(r.candidateId);
+    if (!c) { b.notInList++; return false; } // not in the list, so the flow would skip it anyway
+    return (c.lastUsedDate || "").slice(0, 10) !== r.lastUsedDate
+      || (c.lastUsedCampaign || "") !== r.lastUsedCampaign
+      || (c.industry || "") !== (r.industry || "")
+      || (!!r.state && !c.state);
+  });
 }
 
 async function scanCampaignsForBackfill() {
@@ -2079,10 +2106,13 @@ async function scanCampaignsForBackfill() {
       withState: b.rows.filter(r => r.state).length,
       recent: b.rows.filter(r => r.lastUsedDate >= cutoff).length
     };
+    // Compare against what's saved right now, so only new or changed candidates are offered.
+    b.progressText = "Checking what's already saved…"; paint();
+    computeBackfillPending(b, await loadAllCandidates(), b.rows);
     if (b.cancel) b.error = `Cancelled — only ${doneCampaigns} of ${campaigns.length} campaigns were scanned, so these results are partial.`;
     else if (failures) b.error = `${failures} email${failures === 1 ? "" : "s"} couldn't be read, so some candidates may be missing. Scan again to retry.`;
   } catch (err) {
-    b.rows = []; b.summary = { campaigns: 0, skipped: 0, withState: 0, recent: 0 };
+    b.rows = []; b.pending = []; b.summary = { campaigns: 0, skipped: 0, withState: 0, recent: 0 };
     b.error = "Scan failed: " + err.message;
   }
   b.scanning = false;
@@ -2091,13 +2121,14 @@ async function scanCampaignsForBackfill() {
 
 async function saveBackfill() {
   const b = state.backfill;
-  if (!b || b.saving || !b.rows.length) return;
+  if (!b || b.saving || !(b.pending || []).length) return;
   b.saving = true; b.result = null;
   renderWorkspace();
-  const rows = b.rows.map(r => ({ mode: "backfill", ...r }));
+  const rows = b.pending.map(r => ({ mode: "backfill", ...r }));
   const batches = [];
   for (let i = 0; i < rows.length; i += POOL_BATCH_SIZE) batches.push(rows.slice(i, i + POOL_BATCH_SIZE));
   let sent = 0, failed = 0, done = 0, next = 0;
+  const failedRows = [];
   const paint = () => {
     const f = document.getElementById("backfillSaveFill"), t = document.getElementById("backfillSaveText");
     if (f) f.style.width = Math.round((done / rows.length) * 100) + "%";
@@ -2112,7 +2143,7 @@ async function saveBackfill() {
         try { await callFlow(FLOW_URLS.importCandidates, { importId: "backfill-" + new Date().toISOString(), candidates: batch }); ok = true; }
         catch (err) { console.warn("Backfill batch failed:", err.message); }
       }
-      if (ok) sent += batch.length; else failed += batch.length;
+      if (ok) sent += batch.length; else { failed += batch.length; failedRows.push(...batch); }
       done += batch.length;
       paint();
     }
@@ -2120,7 +2151,9 @@ async function saveBackfill() {
   await Promise.all(Array.from({ length: Math.min(POOL_BATCH_CONCURRENCY, batches.length) }, worker));
   b.saving = false;
   b.result = { sent, failed };
-  await loadAllCandidates();
+  // Re-check against what's saved now: whatever didn't take stays listed to retry.
+  // (If the list can't be reloaded, fall back to the batches that failed.)
+  computeBackfillPending(b, await loadAllCandidates(), failedRows.map(({ mode, ...r }) => r));
   toast(failed ? `Saved ${sent}; ${failed} failed` : `Saved ${sent} candidates`, failed ? "error" : "success");
   if (state.currentView === "candidatePool") renderWorkspace();
 }
