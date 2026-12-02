@@ -2976,7 +2976,7 @@ function renderCampaignCard() {
       </div>
     </div>
     <label>Campaign Link</label>
-    <input type="text" id="campaignLink" value="${c.CampaignLink || ""}" placeholder="https://app.bullhornautomation.com/..." ${["Scheduled", "Sent"].includes(status) ? "" : "disabled"}>
+    <input type="text" id="campaignLink" value="${c.CampaignLink || ""}" placeholder="https://app.bullhornautomation.com/..." ${status === "Sent" ? 'disabled title="This campaign has been sent, so its link can no longer be changed"' : ["Scheduled"].includes(status) ? "" : "disabled"}>
     <label>Notes</label>
     <textarea id="campaignNotes">${c.Notes || ""}</textarea>
     <button class="btn btn-primary btn-sm" onclick="saveCampaign()">Save Campaign</button>
@@ -3172,7 +3172,10 @@ function toggleCampaignLinkEnabled() {
   const statusSel = document.getElementById("campaignStatus");
   const linkInput = document.getElementById("campaignLink");
   if (!statusSel || !linkInput) return;
-  linkInput.disabled = !["Scheduled", "Sent"].includes(statusSel.value);
+  // Once sent, the link is final along with the status. Before that it can be
+  // edited while Scheduled (e.g. to fix a wrong paste) but must stay filled.
+  const wasSent = state.campaign && state.campaign.Status && state.campaign.Status.Value === "Sent";
+  linkInput.disabled = wasSent || !["Scheduled", "Sent"].includes(statusSel.value);
 }
 
 async function saveCampaign() {
@@ -3183,8 +3186,11 @@ async function saveCampaign() {
   const notes = document.getElementById("campaignNotes").value;
   let campaignLink = document.getElementById("campaignLink").value;
 
-  // Once sent, the status is final.
-  if (oldStatus === "Sent") status = "Sent";
+  // Once sent, the status and the link are final.
+  if (oldStatus === "Sent") {
+    status = "Sent";
+    campaignLink = c.CampaignLink || "";
+  }
 
   if (status === "Not Started" && !campaignIsAtDefaults(notes, campaignLink)) {
     status = "In Progress";
@@ -3192,7 +3198,8 @@ async function saveCampaign() {
 
   // Moving to Scheduled or Sent: the campaign link is mandatory, so ask for it
   // first if there isn't one yet. Cancelling leaves the campaign as it was.
-  if ((status === "Scheduled" || status === "Sent") && status !== oldStatus && !campaignLink.trim()) {
+  // This also catches clearing the link on a campaign that's already Scheduled.
+  if ((status === "Scheduled" || status === "Sent") && oldStatus !== "Sent" && !campaignLink.trim()) {
     const link = await askCampaignLink({
       title: `Add the campaign link to mark it as ${status}`,
       message: LINK_REQUIRED_MESSAGE + `marked as ${status}.`
