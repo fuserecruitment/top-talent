@@ -739,6 +739,36 @@
   .map-status{font-size:11.5px;color:var(--ink-soft);white-space:nowrap;}
   .pool-bar{height:8px;border-radius:99px;background:var(--line);overflow:hidden;margin:10px 0 4px;}
   .pool-bar > div{height:100%;background:var(--accent);width:0;transition:width .2s ease;}
+  /* Save buttons that stay pinned to the bottom of the screen while the card
+     they belong to is on screen but its own buttons have scrolled out of view
+     (same idea as the branch footer below). The negative margins stretch it
+     across the card's padding so it reads as the card's bottom edge. */
+  .sticky-save-bar{
+    position:sticky;bottom:0;z-index:40;
+    display:flex;flex-wrap:wrap;align-items:center;gap:8px;
+    margin:16px -22px -20px;padding:12px 22px;
+    background:#fff;border-top:1.5px solid var(--line);
+    border-radius:0 0 var(--radius) var(--radius);
+    box-shadow:0 -4px 12px rgba(0,0,0,.06);
+  }
+  /* The AI insights block — tinted so it stands out from the white cards around
+     it, with the Generate button in the title row so it's never hidden inside
+     a collapsed panel. */
+  .ai-panel{
+    margin:0 0 16px;padding:14px 18px;border-radius:12px;
+    background:linear-gradient(135deg, rgba(139,95,191,.14), rgba(0,156,221,.14));
+    border:1.5px solid rgba(139,95,191,.35);border-left:5px solid #8B5FBF;
+  }
+  .ai-panel > summary{display:flex;align-items:center;gap:10px;flex-wrap:wrap;cursor:pointer;list-style:none;}
+  .ai-panel > summary::-webkit-details-marker{display:none;}
+  .ai-panel > summary::before{content:"▸";color:#6E4A9E;font-size:15px;transition:transform .15s;}
+  .ai-panel[open] > summary::before{transform:rotate(90deg);}
+  .ai-panel[open] > summary{margin-bottom:12px;}
+  .ai-panel-title{font-size:16px;font-weight:700;color:#4B2E83;}
+  .ai-panel .insights-meta{font-size:13px;margin-left:0;flex:1 1 auto;}
+  .ai-panel-btn{margin-left:auto;}
+  .ai-panel-note{font-size:12.5px;color:var(--ink-soft);margin:0 0 10px;}
+  .ai-panel .ai-insights-box{margin:0;background:#fff;border-color:rgba(139,95,191,.25);}
   .insights-details{margin-bottom:16px;}
   .insights-details summary{cursor:pointer;font-size:13px;font-weight:700;color:var(--ink);}
   .insights-meta{font-weight:400;color:var(--ink-soft);font-size:12px;margin-left:6px;}
@@ -918,7 +948,7 @@ let state = {
   mappingsLoaded: false,
   backfill: null,           // Candidate Pool: scan of past campaigns { rows, summary, scanning, saving, result } — this session only
   overviewFilters: { industry: "", status: "", from: "", to: "", search: "" }, // Metrics Overview filters
-  overallInsightsOpen: true,  // Metrics Overview: all-campaigns insights panel expanded
+  overallInsightsOpen: false, // Metrics Overview: all-campaigns insights panel expanded
   filteredInsightsOpen: false, // Metrics Overview: filtered-view insights panel expanded
   campaignInsightsOpen: false, // per-campaign Metrics tab: insights panel expanded
   filteredInsight: null,      // { key, text, generatedAt } — this session only, never saved
@@ -1639,12 +1669,13 @@ function renderMetricsOverviewView() {
       <div class="branch-header-sub">Every campaign's totals, rolled up from its branches — click a row for its metrics, or 📋 to open the campaign and branches</div>
     </div>
     <div class="card">
-      <details class="insights-details" ${state.overallInsightsOpen ? "open" : ""} ontoggle="state.overallInsightsOpen = this.open">
-        <summary>✨ AI Insights — all campaigns <span class="insights-meta" id="overviewInsightsResultMeta">${insightsMeta(overviewHasCached, cachedOverview && cachedOverview.generatedAt)}</span></summary>
-        <div style="font-size:12px;color:var(--ink-soft);margin:6px 0 8px;">Saved summary of every campaign, regardless of the filters below.</div>
-        <button class="btn btn-ghost btn-sm" id="overviewInsightsBtn" data-has-cached="${overviewHasCached}" onclick="generateOverviewInsights()" style="margin-bottom:4px;">${overviewHasCached ? "🔄 Regenerate Insights" : "✨ Get AI Insights"}</button>
-        <div class="ai-insights-box" id="overviewInsightsResult" style="${overviewHasCached ? "display:block;" : ""}">${overviewHasCached ? renderInsightsBoxContent(cachedOverview.text, cachedOverview.generatedAt) : ""}</div>
-      </details>
+      ${aiPanelHtml({
+        title: "AI Insights — all campaigns", stateKey: "overallInsightsOpen", metaId: "overviewInsightsResultMeta",
+        meta: insightsMeta(overviewHasCached, cachedOverview && cachedOverview.generatedAt),
+        btnId: "overviewInsightsBtn", onclick: "generateOverviewInsights()", hasCached: overviewHasCached, newLabel: "✨ Get AI Insights",
+        note: "Saved summary of every campaign, regardless of the filters below.",
+        resultId: "overviewInsightsResult", resultHtml: overviewHasCached ? renderInsightsBoxContent(cachedOverview.text, cachedOverview.generatedAt) : ""
+      })}
       ${overviewFilterBarHtml()}
       <div id="overviewTotals"></div>
       <div id="overviewFilteredInsights"></div>
@@ -3069,8 +3100,7 @@ async function submitRenameCampaign() {
         return;
       }
       toast("Campaign renamed", "success");
-      await loadAllCampaigns();
-      await loadCampaign(newCampaignId);
+      await reloadCampaignAfterSave(oldCampaignId, newCampaignId);
     } catch (err) {
       toast("Couldn't rename this campaign: " + err.message, "error");
     }
@@ -3157,17 +3187,19 @@ function renderCampaignCard() {
     <input type="text" id="campaignLink" value="${c.CampaignLink || ""}" placeholder="https://app.bullhornautomation.com/..." ${status === "Sent" ? 'disabled title="This campaign has been sent, so its link can no longer be changed"' : ["Scheduled"].includes(status) ? "" : "disabled"}>
     <label>Notes</label>
     <textarea id="campaignNotes">${c.Notes || ""}</textarea>
+    <div class="sticky-save-bar">
     <button class="btn btn-primary btn-sm" onclick="saveCampaign()">Save Campaign</button>
     ${canDelete
-      ? `<button class="btn btn-danger btn-sm" onclick="confirmDeleteCampaign('${c.Title}')" style="margin-left:8px;">Delete Campaign</button>`
-      : `<button class="btn btn-ghost btn-sm" disabled title="Only campaigns that are Not Started or In Progress can be deleted" style="margin-left:8px;opacity:.55;cursor:not-allowed;">Delete Campaign</button>`
+      ? `<button class="btn btn-danger btn-sm" onclick="confirmDeleteCampaign('${c.Title}')">Delete Campaign</button>`
+      : `<button class="btn btn-ghost btn-sm" disabled title="Only campaigns that are Not Started or In Progress can be deleted" style="opacity:.55;cursor:not-allowed;">Delete Campaign</button>`
     }
     ${status === "Sent"
-      ? `<button class="btn btn-ghost btn-sm" disabled style="margin-left:8px;opacity:.55;cursor:not-allowed;">✓ Sent</button>`
+      ? `<button class="btn btn-ghost btn-sm" disabled style="opacity:.55;cursor:not-allowed;">✓ Sent</button>`
       : status === "Scheduled"
-        ? `<button class="btn btn-accent btn-sm" onclick="confirmMarkCampaignSent('${c.Title}')" style="margin-left:8px;">Mark as Sent</button>`
-        : `<button class="btn btn-ghost btn-sm" disabled title="Only campaigns that are Scheduled can be marked as sent" style="margin-left:8px;opacity:.55;cursor:not-allowed;">Mark as Sent</button>`
+        ? `<button class="btn btn-accent btn-sm" onclick="confirmMarkCampaignSent('${c.Title}')">Mark as Sent</button>`
+        : `<button class="btn btn-ghost btn-sm" disabled title="Only campaigns that are Scheduled can be marked as sent" style="opacity:.55;cursor:not-allowed;">Mark as Sent</button>`
     }
+    </div>
   `;
   return card;
 }
@@ -3262,8 +3294,7 @@ async function markCampaignSent(campaignId) {
       const renamed = await renameCampaignForSend(campaignId);
       const finalName = renamed.name;
       if (!renamed.failed) toast(finalName !== campaignId ? `Marked as Sent — renamed to ${finalName}` : "Campaign and all branches marked as Sent", "success");
-      await loadAllCampaigns();
-      await loadCampaign(finalName);
+      await reloadCampaignAfterSave(campaignId, finalName);
     } catch (err) {
       toast("Couldn't mark campaign as sent: " + err.message, "error");
     }
@@ -3282,8 +3313,7 @@ async function maybeCompleteCampaignWhenAllSent() {
       await callFlow(FLOW_URLS.upsertCampaign, buildCampaignPayload({ status: "Sent" }));
       const renamed = await renameCampaignForSend(c.Title);
       if (!renamed.failed) toast(renamed.name !== c.Title ? `Every email is Sent — campaign marked as Sent and renamed to ${renamed.name}` : "Every email is Sent — campaign marked as Sent", "success");
-      await loadAllCampaigns();
-      await loadCampaign(renamed.name);
+      await reloadCampaignAfterSave(c.Title, renamed.name);
     } catch (err) {
       toast("Every email is Sent, but the campaign's status couldn't be updated: " + err.message, "error");
     }
@@ -3427,8 +3457,7 @@ async function saveCampaign() {
       // Sent from the dropdown rather than the Mark as Sent button: same result,
       // so the campaign gets its send-date name here too.
       const finalName = (status === "Sent" && oldStatus !== "Sent") ? (await renameCampaignForSend(c.Title)).name : c.Title;
-      await loadAllCampaigns();
-      await loadCampaign(finalName);
+      await reloadCampaignAfterSave(c.Title, finalName);
     } catch (err) {
       toast("Save failed: " + err.message, "error");
     }
@@ -4346,6 +4375,22 @@ function renderInsightsBoxContent(text, generatedAtIso) {
   return `${caption}<div class="ai-insights-text">${renderMarkdownLite(text)}</div>`;
 }
 
+// The AI insights block: a coloured panel whose title row carries the
+// Generate/Regenerate button, so it's visible without expanding anything.
+// Collapsed by default; generating opens it (see runInsightsRequest).
+function aiPanelHtml({ title, stateKey, metaId, meta, btnId, onclick, hasCached, newLabel, note, resultId, resultHtml }) {
+  return `
+    <details class="ai-panel" ${state[stateKey] ? "open" : ""} ontoggle="state.${stateKey} = this.open">
+      <summary>
+        <span class="ai-panel-title">✨ ${title}</span>
+        <span class="insights-meta" id="${metaId}">${meta}</span>
+        <button class="btn ${hasCached ? "btn-ghost" : "btn-primary"} btn-sm ai-panel-btn" id="${btnId}" data-has-cached="${hasCached}" onclick="${onclick}">${hasCached ? "🔄 Regenerate Insights" : newLabel}</button>
+      </summary>
+      ${note ? `<div class="ai-panel-note">${note}</div>` : ""}
+      <div class="ai-insights-box" id="${resultId}" style="${hasCached ? "display:block;" : ""}">${resultHtml}</div>
+    </details>`;
+}
+
 async function runInsightsRequest(btnId, resultId, payload, onSuccess) {
   const btn = document.getElementById(btnId);
   const resultBox = document.getElementById(resultId);
@@ -4367,7 +4412,13 @@ async function runInsightsRequest(btnId, resultId, payload, onSuccess) {
   } catch (err) {
     resultBox.innerHTML = `<span style="color:var(--warn);">Couldn't generate insights: ${escapeHtml(err.message)}</span>`;
   } finally {
-    if (btn) { btn.disabled = false; btn.textContent = btn.dataset.hasCached === "true" ? "🔄 Regenerate Insights" : "✨ Get AI Insights"; }
+    if (btn) {
+      const has = btn.dataset.hasCached === "true";
+      btn.disabled = false;
+      btn.textContent = has ? "🔄 Regenerate Insights" : "✨ Get AI Insights";
+      btn.classList.toggle("btn-primary", !has); // the call to action only until there's something to read
+      btn.classList.toggle("btn-ghost", has);
+    }
   }
 }
 
@@ -4444,13 +4495,13 @@ function filteredInsightsHtml(filtered) {
   if (!overviewFiltersActive() || filtered.length === 0) return "";
   const cached = state.filteredInsight && state.filteredInsight.key === overviewFilterKey() ? state.filteredInsight : null;
   return `
-    <details class="insights-details filtered-insights" ${state.filteredInsightsOpen ? "open" : ""} ontoggle="state.filteredInsightsOpen = this.open">
-      <summary>✨ AI Insights — this filtered view <span class="insights-meta" id="filteredInsightsResultMeta">${insightsMeta(!!cached, cached && cached.generatedAt)}</span></summary>
-      <div class="filtered-insights-head">
-        <span>Not saved. Generated on demand for ${filtered.length} campaign${filtered.length === 1 ? "" : "s"} (${escapeHtml(describeOverviewFilters())}) and gone when you leave this page.</span></div>
-      <button class="btn btn-ghost btn-sm" id="filteredInsightsBtn" data-has-cached="${!!cached}" onclick="generateFilteredInsights()" style="margin-bottom:4px;">${cached ? "🔄 Regenerate Insights" : "✨ Get insights for this view"}</button>
-      <div class="ai-insights-box" id="filteredInsightsResult" style="${cached ? "display:block;" : ""}">${cached ? renderInsightsBoxContent(cached.text, cached.generatedAt) : ""}</div>
-    </details>`;
+    ${aiPanelHtml({
+      title: "AI Insights — this filtered view", stateKey: "filteredInsightsOpen", metaId: "filteredInsightsResultMeta",
+      meta: insightsMeta(!!cached, cached && cached.generatedAt),
+      btnId: "filteredInsightsBtn", onclick: "generateFilteredInsights()", hasCached: !!cached, newLabel: "✨ Get insights for this view",
+      note: `Not saved. Generated on demand for ${filtered.length} campaign${filtered.length === 1 ? "" : "s"} (${escapeHtml(describeOverviewFilters())}) and gone when you leave this page.`,
+      resultId: "filteredInsightsResult", resultHtml: cached ? renderInsightsBoxContent(cached.text, cached.generatedAt) : ""
+    })}`;
 }
 
 function generateFilteredInsights() {
@@ -4551,11 +4602,12 @@ function renderMetricsView() {
   card.className = "card";
   card.innerHTML = `
     <div id="metricsTotalsBar"></div>
-    <details class="insights-details" ${state.campaignInsightsOpen ? "open" : ""} ontoggle="state.campaignInsightsOpen = this.open">
-      <summary>✨ AI Insights <span class="insights-meta" id="campaignInsightsResultMeta">${insightsMeta(hasCached, c.AIInsightsGeneratedAt)}</span></summary>
-      <button class="btn btn-ghost btn-sm" id="campaignInsightsBtn" data-has-cached="${hasCached}" onclick="generateCampaignInsights()" style="margin:6px 0 4px;">${hasCached ? "🔄 Regenerate Insights" : "✨ Get AI Insights"}</button>
-      <div class="ai-insights-box" id="campaignInsightsResult" style="${hasCached ? "display:block;" : ""}">${hasCached ? renderInsightsBoxContent(c.AIInsights, c.AIInsightsGeneratedAt) : ""}</div>
-    </details>
+    ${aiPanelHtml({
+      title: "AI Insights", stateKey: "campaignInsightsOpen", metaId: "campaignInsightsResultMeta",
+      meta: insightsMeta(hasCached, c.AIInsightsGeneratedAt),
+      btnId: "campaignInsightsBtn", onclick: "generateCampaignInsights()", hasCached, newLabel: "✨ Get AI Insights",
+      resultId: "campaignInsightsResult", resultHtml: hasCached ? renderInsightsBoxContent(c.AIInsights, c.AIInsightsGeneratedAt) : ""
+    })}
     <div class="metrics-table-wrap">
       <table class="metrics-table">
         <thead>
@@ -4576,7 +4628,7 @@ function renderMetricsView() {
         <tbody id="metricsTableBody"></tbody>
       </table>
     </div>
-    <button class="btn btn-primary btn-sm" onclick="saveAllMetrics()" style="margin-top:16px">Save All Metrics</button>
+    <div class="sticky-save-bar"><button class="btn btn-primary btn-sm" onclick="saveAllMetrics()">Save All Metrics</button></div>
   `;
   wrap.appendChild(card);
 
@@ -4731,6 +4783,53 @@ function renderMetricsTotals() {
     </div>`;
 }
 
+// Roll every branch's numbers up into the campaign's own totals — computed
+// from the branches already in memory, no extra fetch needed.
+function campaignTotalsFromBranches() {
+  const totals = { sent: 0, opens: 0, clicks: 0, actions: 0, bounces: 0, unsubs: 0, totalClicks: 0, pageViews: 0, jobViews: 0, replies: 0 };
+  state.branches.forEach(b => {
+    totals.sent += b.sent || 0;
+    totals.opens += b.opens || 0;
+    totals.clicks += b.clicks || 0;
+    totals.actions += b.actions || 0;
+    totals.bounces += b.bounces || 0;
+    totals.unsubs += b.unsubs || 0;
+    totals.totalClicks += b.totalClicks || 0;
+    totals.pageViews += b.pageViews || 0;
+    totals.jobViews += b.jobViews || 0;
+    totals.replies += b.replies || 0;
+  });
+  return totals;
+}
+
+// The Overview reads each campaign's own stored totals, and a rename doesn't
+// carry those across to the renamed campaign — so its row showed blank there
+// until someone re-saved the metrics. Call this with the renamed campaign
+// loaded: it writes the totals from its branches (which do keep their numbers)
+// back onto the campaign, then refreshes the list.
+async function syncCampaignTotals() {
+  try {
+    if (state.campaign && state.branches.length) {
+      const totals = campaignTotalsFromBranches();
+      if (Object.values(totals).some(v => v > 0)) await callFlow(FLOW_URLS.upsertCampaign, buildCampaignPayload(totals));
+    }
+  } catch (err) {
+    console.warn("Couldn't carry the campaign's totals over after the rename:", err.message);
+  }
+  await loadAllCampaigns();
+}
+
+// Reload a campaign after a save. If the save renamed it, also restore its totals.
+async function reloadCampaignAfterSave(oldName, newName) {
+  if (newName === oldName) {
+    await loadAllCampaigns();
+    await loadCampaign(newName);
+    return;
+  }
+  await loadCampaign(newName);
+  await syncCampaignTotals();
+}
+
 async function saveAllMetrics() {
   await withLoading("Saving metrics…", async () => {
     let successCount = 0, failCount = 0;
@@ -4743,21 +4842,7 @@ async function saveAllMetrics() {
       }
     }
 
-    // Roll every branch's numbers up into the campaign's own stored totals —
-    // computed here from data already in memory, no extra fetch needed.
-    const totals = { sent: 0, opens: 0, clicks: 0, actions: 0, bounces: 0, unsubs: 0, totalClicks: 0, pageViews: 0, jobViews: 0, replies: 0 };
-    state.branches.forEach(b => {
-      totals.sent += b.sent || 0;
-      totals.opens += b.opens || 0;
-      totals.clicks += b.clicks || 0;
-      totals.actions += b.actions || 0;
-      totals.bounces += b.bounces || 0;
-      totals.unsubs += b.unsubs || 0;
-      totals.totalClicks += b.totalClicks || 0;
-      totals.pageViews += b.pageViews || 0;
-      totals.jobViews += b.jobViews || 0;
-      totals.replies += b.replies || 0;
-    });
+    const totals = campaignTotalsFromBranches();
 
     try {
       await callFlow(FLOW_URLS.upsertCampaign, buildCampaignPayload(totals));
