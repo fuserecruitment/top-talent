@@ -2020,7 +2020,7 @@ function backfillPanelHtml() {
     body = `
       ${b.error ? `<div class="pool-note" style="color:var(--warn);">⚠ ${escapeHtml(b.error)}</div>` : ""}
       <div class="pool-stats">
-        <div class="pool-stat"><b>${s.campaigns}</b><span>campaigns scanned${s.skipped ? ` (${s.skipped} skipped — no send date)` : ""}</span></div>
+        <div class="pool-stat"><b>${s.read}</b><span>campaign${s.read === 1 ? "" : "s"} read this time${s.reused ? ` · ${s.reused} sent campaign${s.reused === 1 ? "" : "s"} read before, not re-read` : ""}${s.skipped ? ` · ${s.skipped} skipped — no send date` : ""}</span></div>
         <div class="pool-stat"><b>${b.rows.length}</b><span>candidates found in campaigns</span></div>
         <div class="pool-stat"><b>${pending.length}</b><span>to save${b.compareFailed ? "" : " (new or changed)"}</span></div>
         ${b.compareFailed ? "" : `<div class="pool-stat"><b>${upToDate}</b><span>already saved — nothing to do</span></div>`}
@@ -2034,6 +2034,7 @@ function backfillPanelHtml() {
       <div style="display:flex;gap:8px;margin-top:10px;">
         <button class="btn btn-primary" id="backfillSaveBtn" onclick="saveBackfill()" ${b.saving || !pending.length ? "disabled" : ""}>${b.saving ? "Saving…" : `Save to ${pending.length} candidate${pending.length === 1 ? "" : "s"}`}</button>
         <button class="btn btn-ghost" onclick="state.backfill=null;renderWorkspace()" ${b.saving ? "disabled" : ""}>Discard</button>
+        ${s.reused ? `<button class="btn btn-ghost btn-sm" style="margin-left:auto;" title="Forget what was read before and read every campaign again — takes a few minutes" onclick="scanCampaignsForBackfill(true)" ${b.saving ? "disabled" : ""}>Re-read every campaign</button>` : ""}
       </div>
       <div class="pool-bar" id="backfillSaveBar" style="${b.saving || res ? "" : "display:none;"}"><div id="backfillSaveFill" style="width:${res ? 100 : 0}%"></div></div>
       <div class="pool-note" id="backfillSaveText">${res ? `✅ Saved ${res.sent} candidates.${res.failed ? ` ⚠ ${res.failed} failed.` : ""}` : ""}</div>`;
@@ -2041,7 +2042,7 @@ function backfillPanelHtml() {
   return `
     <details class="insights-details" ${state.backfill ? "open" : ""}>
       <summary>🕘 Backfill from past campaigns — last used, industry &amp; state</summary>
-      <div class="pool-note" style="margin:6px 0 10px;">Reads every campaign's emails to record when each candidate was last used. This takes a few minutes. Nothing is saved until you review the results and click Save, and candidates whose saved details already match are left out.</div>
+      <div class="pool-note" style="margin:6px 0 10px;">Reads campaigns' emails to record when each candidate was last used. A campaign that's been marked Sent is read once and then remembered in this browser, so later scans only read campaigns that are new or still in progress (the first scan takes a few minutes). Nothing is saved until you review the results and click Save, and candidates whose saved details already match are left out.</div>
       ${body}
     </details>`;
 }
@@ -2067,7 +2068,16 @@ function computeBackfillPending(b, listOk, fallback) {
   });
 }
 
-async function scanCampaignsForBackfill() {
+// Which campaigns have been read already is remembered in this browser
+// (IndexedDB "backfillScanned": campaign name -> { sendDate, entries }, where
+// each entry is [candidateId, branchName]). A Sent campaign is final — its
+// status and emails are locked — so once it has been read completely it's never
+// read again; its remembered entries are used instead. Campaigns that aren't
+// Sent yet can still change, so they're always read. `full` forgets everything
+// and reads every campaign, as a safety valve.
+const campaignStatusOf = c => (c.status && c.status.Value) || c.status || "";
+
+async function scanCampaignsForBackfill(full) {
   if (state.backfill && state.backfill.scanning) return;
   const b = state.backfill = { scanning: true, cancel: false, pct: 0, progressText: "Loading campaigns…" };
   renderWorkspace();
@@ -2081,7 +2091,11 @@ async function scanCampaignsForBackfill() {
     const campaigns = state.allCampaigns.filter(c => c.sendDate);
     const skipped = state.allCampaigns.length - campaigns.length;
     const usage = new Map(); // candidateId -> { date, campaign, industry, state }
-    let doneCampaigns = 0, branchCalls = 0, failures = 0;
+    let branchCalls = 0, failures = 0;
+
+    const remembered = full ? {} : (((await cacheGet("backfillScanned")) || {}).campaigns || {});
+    const keep = {};   // campaigns whose remembered entries were reused
+    const fresh = {};  // campaigns read completely this time (Sent ones are remembered)
 
     const note = (candidateId, c, branchName) => {
       const date = c.sendDate.slice(0, 10);
@@ -2091,59 +2105,79 @@ async function scanCampaignsForBackfill() {
       else if (date === u.date && !u.state && st) u.state = st;
     };
 
-    const scanBranch = async (c, br) => {
+    // Sent campaigns already read: reuse what was found, make no calls.
+    const toRead = [];
+    campaigns.forEach(c => {
+      const r = remembered[c.campaignId];
+      if (r && campaignStatusOf(c) === "Sent" && r.sendDate === c.sendDate.slice(0, 10)) {
+        r.entries.forEach(([id, branchName]) => note(id, c, branchName));
+        keep[c.campaignId] = r;
+      } else toRead.push(c);
+    });
+    const reused = campaigns.length - toRead.length;
+    let doneReads = 0;
+    if (!toRead.length) { b.progressText = "Nothing new to read…"; paint(); }
+
+    const scanBranch = async (c, br, entries) => {
       for (let attempt = 0; attempt < 2; attempt++) {
         try {
           const data = await callFlow(FLOW_URLS.getBranchCandidates, { branchId: br.branchId });
-          (data.candidates || []).forEach(x => { if (x.Title) note(String(x.Title), c, br.name); });
-          return;
+          (data.candidates || []).forEach(x => { if (x.Title) { note(String(x.Title), c, br.name); entries.push([String(x.Title), br.name]); } });
+          return true;
         } catch (err) { /* retry once */ }
       }
       failures++;
+      return false;
     };
 
     const scanCampaign = async (c) => {
-      let branches = [];
-      for (let attempt = 0; attempt < 2 && !branches.length; attempt++) {
+      let branches = null;
+      for (let attempt = 0; attempt < 2 && !branches; attempt++) {
         try { branches = (await callFlow(FLOW_URLS.getCampaignState, { campaignId: c.campaignId })).branches || []; }
         catch (err) { /* retry once */ }
       }
-      const withCandidates = branches.filter(br => (br.candidateCount || 0) > 0);
-      let next = 0;
+      if (!branches) failures++; // couldn't even list its emails — don't remember it as read
+      const withCandidates = (branches || []).filter(br => (br.candidateCount || 0) > 0);
+      const entries = [];
+      let complete = !!branches, next = 0;
       const worker = async () => {
         while (next < withCandidates.length && !b.cancel) {
-          await scanBranch(c, withCandidates[next++]);
+          if (!(await scanBranch(c, withCandidates[next++], entries))) complete = false;
           branchCalls++;
-          b.progressText = `Scanning campaign ${Math.min(doneCampaigns + 1, campaigns.length)} of ${campaigns.length} · ${branchCalls} emails read…`;
+          b.progressText = `Reading campaign ${Math.min(doneReads + 1, toRead.length)} of ${toRead.length} · ${branchCalls} emails read…`;
           paint();
         }
+        if (b.cancel) complete = false;
       };
       await Promise.all(Array.from({ length: BACKFILL_BRANCH_CONCURRENCY }, worker));
-      doneCampaigns++;
-      b.pct = Math.round((doneCampaigns / campaigns.length) * 100);
+      if (complete && campaignStatusOf(c) === "Sent") fresh[c.campaignId] = { sendDate: c.sendDate.slice(0, 10), entries };
+      doneReads++;
+      b.pct = Math.round((doneReads / toRead.length) * 100);
       paint();
     };
 
     let nextC = 0;
-    const cworker = async () => { while (nextC < campaigns.length && !b.cancel) await scanCampaign(campaigns[nextC++]); };
+    const cworker = async () => { while (nextC < toRead.length && !b.cancel) await scanCampaign(toRead[nextC++]); };
     await Promise.all(Array.from({ length: BACKFILL_CAMPAIGN_CONCURRENCY }, cworker));
+    cacheSet("backfillScanned", { savedAt: Date.now(), campaigns: { ...keep, ...fresh } });
 
     const cutoff = new Date(Date.now() - RECENT_USE_WEEKS * 7 * 864e5).toISOString().slice(0, 10);
     b.rows = [...usage.entries()].map(([candidateId, u]) => ({
       candidateId, lastUsedDate: u.date, lastUsedCampaign: u.campaign, industry: u.industry, state: u.state
     })).sort((a, z) => z.lastUsedDate.localeCompare(a.lastUsedDate));
     b.summary = {
-      campaigns: doneCampaigns, skipped,
+      campaigns: campaigns.length, reused, read: toRead.length, skipped,
       withState: b.rows.filter(r => r.state).length,
       recent: b.rows.filter(r => r.lastUsedDate >= cutoff).length
     };
+    const doneCampaigns = reused + doneReads;
     // Compare against what's saved right now, so only new or changed candidates are offered.
     b.progressText = "Checking what's already saved…"; paint();
     computeBackfillPending(b, await loadAllCandidates(), b.rows);
     if (b.cancel) b.error = `Cancelled — only ${doneCampaigns} of ${campaigns.length} campaigns were scanned, so these results are partial.`;
     else if (failures) b.error = `${failures} email${failures === 1 ? "" : "s"} couldn't be read, so some candidates may be missing. Scan again to retry.`;
   } catch (err) {
-    b.rows = []; b.pending = []; b.summary = { campaigns: 0, skipped: 0, withState: 0, recent: 0 };
+    b.rows = []; b.pending = []; b.summary = { campaigns: 0, reused: 0, read: 0, skipped: 0, withState: 0, recent: 0 };
     b.error = "Scan failed: " + err.message;
   }
   b.scanning = false;
@@ -3283,6 +3317,82 @@ async function renameCampaignForSend(oldId) {
   }
 }
 
+// When a campaign becomes Sent, record on every candidate in it when they were
+// last used (the campaign's send date), in which campaign, its industry, and the
+// state from the email's name — the same details the Candidate Pool backfill
+// writes, kept up to date as campaigns go out. Run with the Sent campaign loaded.
+// Runs in the background and never blocks or fails the send: anything it can't
+// do is picked up by the next backfill scan, and it says so.
+async function stampCampaignLastUsed() {
+  const c = state.campaign;
+  if (!c || ((c.Status && c.Status.Value) || "") !== "Sent" || !c.SendDate) return;
+  const name = c.Title, date = c.SendDate.slice(0, 10), industry = state.industry || "";
+  const emails = state.branches.filter(b => (b.candidateCount || 0) > 0).map(b => ({ branchId: b.branchId, name: b.name }));
+  if (!emails.length) return;
+  const fallback = "Run the Backfill in the Candidate Pool to catch them.";
+  try {
+    // Who was in each email.
+    const found = new Map(); // candidateId -> state from the email name
+    let unread = 0, next = 0;
+    const worker = async () => {
+      while (next < emails.length) {
+        const em = emails[next++];
+        let ok = false;
+        for (let attempt = 0; attempt < 2 && !ok; attempt++) {
+          try {
+            const data = await callFlow(FLOW_URLS.getBranchCandidates, { branchId: em.branchId });
+            (data.candidates || []).forEach(x => {
+              if (!x.Title) return;
+              const id = String(x.Title), st = stateFromBranchName(em.name);
+              if (!found.has(id) || (!found.get(id) && st)) found.set(id, st);
+            });
+            ok = true;
+          } catch (err) { /* retry once */ }
+        }
+        if (!ok) unread++;
+      }
+    };
+    await Promise.all(Array.from({ length: Math.min(BACKFILL_BRANCH_CONCURRENCY, emails.length) }, worker));
+
+    // Compare with what's stored now: never replace a later use with this earlier
+    // one, and skip anyone already up to date. Needs the live list to do that.
+    if (!(await ensureCandidatesLoaded())) {
+      toast(`Couldn't update candidates' last-used dates (the candidate list wouldn't load). ${fallback}`, "error");
+      return;
+    }
+    const stored = new Map(state.allCandidates.map(x => [String(x.id), x]));
+    const rows = [];
+    found.forEach((st, id) => {
+      const s = stored.get(id);
+      if (!s) return;
+      const prev = (s.lastUsedDate || "").slice(0, 10);
+      if (prev > date) return; // already used in a later campaign
+      if (prev === date && (s.lastUsedCampaign || "") === name && (s.industry || "") === industry && !(st && !s.state)) return;
+      rows.push({ mode: "backfill", candidateId: id, lastUsedDate: date, lastUsedCampaign: name, industry, state: st });
+    });
+
+    let failed = 0;
+    for (let i = 0; i < rows.length; i += POOL_BATCH_SIZE) {
+      const batch = rows.slice(i, i + POOL_BATCH_SIZE);
+      let ok = false;
+      for (let attempt = 0; attempt < 2 && !ok; attempt++) {
+        try { await callFlow(FLOW_URLS.importCandidates, { importId: "sent-" + name, candidates: batch }); ok = true; }
+        catch (err) { console.warn("Last-used update batch failed:", err.message); }
+      }
+      if (!ok) failed += batch.length;
+    }
+    if (rows.length) await loadAllCandidates();
+    if (failed || unread) {
+      toast(`Candidates' last-used dates updated, but ${failed ? failed + " couldn't be saved" : ""}${failed && unread ? " and " : ""}${unread ? unread + " email" + (unread === 1 ? "" : "s") + " couldn't be read" : ""}. ${fallback}`, "error");
+    } else {
+      toast(rows.length ? `Candidates' last-used dates updated (${rows.length})` : "Candidates' last-used dates were already up to date", "success");
+    }
+  } catch (err) {
+    console.warn("Couldn't update candidates' last-used dates:", err.message);
+    toast(`Couldn't update candidates' last-used dates. ${fallback}`, "error");
+  }
+}
+
 async function markCampaignSent(campaignId) {
   if (!(await requireCampaignLink("Add the campaign link to mark it as Sent", LINK_REQUIRED_MESSAGE + "marked as Sent."))) return;
   await withLoading("Marking campaign as sent…", async () => {
@@ -3295,6 +3405,7 @@ async function markCampaignSent(campaignId) {
       const finalName = renamed.name;
       if (!renamed.failed) toast(finalName !== campaignId ? `Marked as Sent — renamed to ${finalName}` : "Campaign and all branches marked as Sent", "success");
       await reloadCampaignAfterSave(campaignId, finalName);
+      stampCampaignLastUsed(); // in the background
     } catch (err) {
       toast("Couldn't mark campaign as sent: " + err.message, "error");
     }
@@ -3314,6 +3425,7 @@ async function maybeCompleteCampaignWhenAllSent() {
       const renamed = await renameCampaignForSend(c.Title);
       if (!renamed.failed) toast(renamed.name !== c.Title ? `Every email is Sent — campaign marked as Sent and renamed to ${renamed.name}` : "Every email is Sent — campaign marked as Sent", "success");
       await reloadCampaignAfterSave(c.Title, renamed.name);
+      stampCampaignLastUsed(); // in the background
     } catch (err) {
       toast("Every email is Sent, but the campaign's status couldn't be updated: " + err.message, "error");
     }
@@ -3458,6 +3570,7 @@ async function saveCampaign() {
       // so the campaign gets its send-date name here too.
       const finalName = (status === "Sent" && oldStatus !== "Sent") ? (await renameCampaignForSend(c.Title)).name : c.Title;
       await reloadCampaignAfterSave(c.Title, finalName);
+      if (status === "Sent" && oldStatus !== "Sent") stampCampaignLastUsed(); // in the background
     } catch (err) {
       toast("Save failed: " + err.message, "error");
     }
