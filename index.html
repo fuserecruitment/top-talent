@@ -360,6 +360,13 @@
   /* ============ WORKSPACE ============ */
   .workspace{flex:1;min-width:0;padding:32px 36px 80px;}
   .workspace-inner{max-width:1400px;margin:0 auto;}
+  .data-status-bar{
+    max-width:1400px;margin:0 auto 16px;display:none;align-items:center;gap:12px;flex-wrap:wrap;
+    padding:10px 14px;border-radius:var(--radius);font-size:13px;
+    background:var(--accent-soft);color:var(--ink);border:1px solid var(--line);
+  }
+  .data-status-bar.warn{background:var(--warn-soft);border-color:var(--warn);}
+  .data-status-bar button{margin-left:auto;}
 
   .footer-note{text-align:center;font-size:11.5px;color:var(--ink-soft);margin-top:40px;}
 
@@ -792,6 +799,7 @@
   </aside>
 
   <main class="workspace">
+    <div class="data-status-bar" id="dataStatusBar" role="status"></div>
     <div class="workspace-inner" id="workspaceContent">
       <div class="empty-state">
         <div class="display">Pick a campaign to get started</div>
@@ -898,7 +906,13 @@ let state = {
   lockDenied: null,
   roleTitles: [],
   allCandidates: [],
-  candidatesLoaded: false,  // true once getAllCandidates has succeeded at least once
+  candidatesLoaded: false,  // true once getAllCandidates has succeeded THIS session (a copy restored from the browser cache doesn't count — writes need the live list)
+  candidatesError: null,    // message from the last failed getAllCandidates, until one succeeds
+  candidatesFromCache: null, // ms timestamp of the saved copy being shown, until the live list loads
+  campaignsLoading: false,
+  campaignsError: null,     // message from the last failed getAllCampaigns, until one succeeds
+  campaignsFresh: false,    // true once getAllCampaigns has succeeded THIS session
+  campaignsFromCache: null, // ms timestamp of the saved copy being shown, until the live list loads
   poolImport: null,         // Candidate Pool upload: { fileName, rows, skipped, plan, progress, ... } — this session only
   mappings: { owner: {}, category: {} }, // consultant → state/industry, Bullhorn category → industry (SharePoint-backed guide)
   mappingsLoaded: false,
@@ -1116,19 +1130,131 @@ function candidateCountText(branch) {
   return `${n} candidate${n === 1 ? "" : "s"}`;
 }
 
+/* =========================================================
+   LOCAL CACHE + DATA STATUS — the campaign and candidate lists are saved in
+   this browser (IndexedDB) so the planner can show something straight away
+   while the flows are slow, then refresh in the background. A cached copy is
+   only ever used to SHOW things: anything that writes (adding candidates,
+   imports, renames) waits for the live list, so a stale copy can never
+   overwrite newer data.
+   ========================================================= */
+let _cacheDb = null;
+function cacheOpen() {
+  if (!_cacheDb) _cacheDb = new Promise((resolve, reject) => {
+    try {
+      const req = indexedDB.open("ttp_cache", 1);
+      req.onupgradeneeded = () => req.result.createObjectStore("lists");
+      req.onsuccess = () => resolve(req.result);
+      req.onerror = () => reject(req.error);
+    } catch (e) { reject(e); }
+  });
+  return _cacheDb;
+}
+async function cacheGet(key) {
+  try {
+    const db = await cacheOpen();
+    return await new Promise(resolve => {
+      const req = db.transaction("lists").objectStore("lists").get(key);
+      req.onsuccess = () => resolve(req.result || null);
+      req.onerror = () => resolve(null);
+    });
+  } catch (e) { return null; }
+}
+async function cacheSet(key, value) {
+  try {
+    const db = await cacheOpen();
+    db.transaction("lists", "readwrite").objectStore("lists").put(value, key);
+  } catch (e) { /* caching is best-effort — the planner works without it */ }
+}
+
+function fmtCacheTime(ms) {
+  const d = new Date(ms);
+  return `${fmtDateOnly(d.toISOString())}, ${d.toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" })}`;
+}
+
+// The strip above the workspace: says when what's on screen is a saved copy or
+// a refresh failed, with a Retry button, instead of leaving a blank page.
+function renderDataStatus() {
+  const bar = document.getElementById("dataStatusBar");
+  if (!bar) return;
+  let msg = "", warn = false, retry = false;
+  if (state.campaignsError) {
+    warn = retry = true;
+    msg = state.allCampaigns.length
+      ? `Couldn't refresh the campaign list (${escapeHtml(state.campaignsError)}). Showing the copy saved ${state.campaignsFromCache ? fmtCacheTime(state.campaignsFromCache) : "earlier"}.`
+      : `Couldn't load the campaign list (${escapeHtml(state.campaignsError)}).`;
+  } else if (state.candidatesError) {
+    warn = retry = true;
+    msg = `Couldn't load the candidate list (${escapeHtml(state.candidatesError)}). Adding existing candidates is paused until it loads.`;
+  } else if (state.campaignsLoading && !state.campaignsFresh) {
+    msg = state.allCampaigns.length && state.campaignsFromCache
+      ? `Showing the campaign list saved ${fmtCacheTime(state.campaignsFromCache)} — refreshing…`
+      : "Loading campaigns…";
+  }
+  bar.className = "data-status-bar" + (warn ? " warn" : "");
+  bar.style.display = msg ? "flex" : "none";
+  bar.innerHTML = msg ? `<span>${warn ? "⚠ " : ""}${msg}</span>${retry ? `<button class="btn btn-ghost btn-sm" onclick="retryDataLoad()">Retry</button>` : ""}` : "";
+}
+
+function retryDataLoad() {
+  if (state.campaignsError) loadAllCampaigns();
+  if (state.candidatesError) loadAllCandidates();
+}
+
+// Show the last saved lists immediately on startup (display only — see above).
+async function hydrateFromCache() {
+  const [camps, cands] = await Promise.all([cacheGet("campaigns"), cacheGet("candidates")]);
+  if (camps && Array.isArray(camps.list) && !state.campaignsFresh && !state.allCampaigns.length) {
+    state.allCampaigns = camps.list;
+    state.overviewInsight = camps.overviewInsight || state.overviewInsight || null;
+    state.campaignsFromCache = camps.savedAt;
+    if ((state.currentView === "calendar" || state.currentView === "metricsOverview") && !state.creatingCampaign) renderWorkspace();
+  }
+  if (cands && Array.isArray(cands.list) && !state.candidatesLoaded && !state.allCandidates.length) {
+    state.allCandidates = cands.list;
+    state.candidatesFromCache = cands.savedAt;
+  }
+  renderDataStatus();
+}
+
 // Returns true if the list loaded. On failure the list already in memory is
 // kept (rather than emptied), and state.candidatesLoaded says whether we have
-// ever had a good copy — callers that could overwrite data check it.
+// ever had a good LIVE copy — callers that could overwrite data check it.
+// Calls queue behind any fetch already running, so a refresh requested after a
+// save never gets the result of a request that started before that save.
+let _candidatesPending = null;
 async function loadAllCandidates() {
-  try {
-    const data = await callFlow(FLOW_URLS.getAllCandidates, {}, 150000);
-    state.allCandidates = data.candidates || [];
-    state.candidatesLoaded = true;
-    return true;
-  } catch (err) {
-    console.warn("Couldn't load candidate list for search:", err.message);
-    return false;
-  }
+  while (_candidatesPending) await _candidatesPending.catch(() => {});
+  _candidatesPending = (async () => {
+    try {
+      const data = await callFlow(FLOW_URLS.getAllCandidates, {}, 120000);
+      state.allCandidates = data.candidates || [];
+      state.candidatesLoaded = true;
+      state.candidatesError = null;
+      state.candidatesFromCache = null;
+      cacheSet("candidates", { savedAt: Date.now(), list: state.allCandidates });
+      return true;
+    } catch (err) {
+      console.warn("Couldn't load candidate list for search:", err.message);
+      state.candidatesError = err.message;
+      return false;
+    }
+  })();
+  try { return await _candidatesPending; }
+  finally { _candidatesPending = null; renderDataStatus(); }
+}
+
+// For anything that writes candidate data: use the live list, loading it now
+// if it isn't here yet. Resolves false if it can't be loaded.
+function ensureCandidatesLoaded() {
+  if (state.candidatesLoaded) return Promise.resolve(true);
+  return _candidatesPending ? _candidatesPending.catch(() => false) : loadAllCandidates();
+}
+
+// The candidate list isn't needed until someone opens an email, so it's fetched
+// then (once) rather than at startup, where it would compete with the calendar.
+function warmCandidates() {
+  if (!state.candidatesLoaded && !_candidatesPending && !state.candidatesError) loadAllCandidates();
 }
 
 function renderRoleTitlesDatalist() {
@@ -1298,16 +1424,30 @@ function appendRefBullet(html, candidateId) {
 /* =========================================================
    LOAD ALL CAMPAIGNS (powers the sidebar list)
    ========================================================= */
+// Returns true if the list loaded. On failure the list already on screen (the
+// last good one, or the saved copy) is kept rather than emptied, and a Retry
+// strip explains what happened — it no longer just sits blank.
 async function loadAllCampaigns() {
+  state.campaignsLoading = true;
+  renderDataStatus();
+  let ok = false;
   try {
-    const data = await callFlow(FLOW_URLS.getAllCampaigns, {});
+    const data = await callFlow(FLOW_URLS.getAllCampaigns, {}, 75000);
     state.allCampaigns = data.campaigns || [];
     state.overviewInsight = data.overviewInsight || null; // { text, generatedAt }, if the flow returns one
+    state.campaignsFresh = true;
+    state.campaignsError = null;
+    state.campaignsFromCache = null;
+    cacheSet("campaigns", { savedAt: Date.now(), list: state.allCampaigns, overviewInsight: state.overviewInsight });
+    ok = true;
   } catch (err) {
     console.warn("Couldn't load campaign list:", err.message);
-    state.allCampaigns = [];
+    state.campaignsError = err.message;
   }
+  state.campaignsLoading = false;
+  renderDataStatus();
   if ((state.currentView === "calendar" || state.currentView === "metricsOverview") && !state.creatingCampaign) renderWorkspace();
+  return ok;
 }
 
 async function showCalendar() {
@@ -1336,13 +1476,18 @@ async function showMetricsOverview() {
   document.getElementById("sidebarCampaign").innerHTML = "";
   document.getElementById("sidebarBranches").innerHTML = "";
 
-  const ws = document.getElementById("workspaceContent");
-  if (ws) ws.innerHTML = `<div class="empty-state"><span class="spinner dark"></span><div style="margin-top:10px">Loading metrics…</div></div>`;
-
   // Always re-fetch here rather than trusting whatever's already in
   // state.allCampaigns — that was only ever loaded once at startup, so
   // without this, the Overview page could keep showing stale numbers for a
-  // campaign until some unrelated save action happened to refresh it.
+  // campaign until some unrelated save action happened to refresh it. If a
+  // list is already on screen (loaded earlier, or the saved copy) show it
+  // straight away and refresh behind it; the page re-renders when it lands.
+  if (state.allCampaigns.length) {
+    renderWorkspace();
+  } else {
+    const ws = document.getElementById("workspaceContent");
+    if (ws) ws.innerHTML = `<div class="empty-state"><span class="spinner dark"></span><div style="margin-top:10px">Loading metrics…</div></div>`;
+  }
   await loadAllCampaigns();
   renderWorkspace();
 }
@@ -1874,7 +2019,7 @@ async function scanCampaignsForBackfill() {
     if (f) f.style.width = b.pct + "%";
   };
   try {
-    await loadAllCampaigns();
+    if (!(await loadAllCampaigns())) throw new Error("Couldn't load the campaign list to scan.");
     const campaigns = state.allCampaigns.filter(c => c.sendDate);
     const skipped = state.allCampaigns.length - campaigns.length;
     const usage = new Map(); // candidateId -> { date, campaign, industry, state }
@@ -3052,6 +3197,9 @@ async function renameCampaignForSend(oldId) {
   const m = oldId.match(/^(TT - .+ - )\d{2}\/\d{2}\/\d{4}(?: \(\d+\))?$/);
   const sd = c && c.SendDate ? c.SendDate.slice(0, 10).match(/^(\d{4})-(\d{2})-(\d{2})$/) : null;
   if (!m || !sd) return { name: oldId, failed: false };
+  // The name must not clash with an existing campaign, so check against the live
+  // list — not a saved copy from an earlier session.
+  if (!state.campaignsFresh) await loadAllCampaigns();
   const base = `${m[1]}${sd[3]}/${sd[2]}/${sd[1]}`;
   const taken = new Set(state.allCampaigns.map(x => x.campaignId).filter(id => id !== oldId));
   let newId = base, n = 2;
@@ -3258,6 +3406,7 @@ async function saveCampaign() {
    BRANCH WORKSPACE (header + tabs + tab content)
    ========================================================= */
 function renderBranchWorkspace(branch) {
+  warmCandidates(); // the list is only needed once an email is open
   const isDenied = state.lockDenied && state.lockDenied.branchId === branch.branchId;
   const wrap = document.createElement("div");
 
@@ -4736,7 +4885,13 @@ function filterNewCandidateSuggestions(branchId) {
   box.style.display = "block";
 }
 
-function selectNewCandidateSuggestion(branchId, candidateId) {
+async function selectNewCandidateSuggestion(branchId, candidateId) {
+  // Suggestions can come from a saved copy; the fields filled in here get saved,
+  // so use the live record, not a possibly out-of-date one.
+  if (!state.candidatesLoaded) {
+    toast("Checking the candidate list…");
+    if (!(await ensureCandidatesLoaded())) { toast("Couldn't load the candidate list — try again", "error"); return; }
+  }
   const known = state.allCandidates.find(c => c.id === candidateId);
   if (!known) return;
   document.getElementById(`newCandId-${branchId}`).value = known.id;
@@ -4870,13 +5025,20 @@ async function createAndLinkCandidate(branchId) {
     return;
   }
 
-  const known = state.allCandidates.find(c => c.id === candidateId);
   const fieldsAreBlank = !currentTitle && !skills && !blurb;
   if (fieldsAreBlank && !state.candidatesLoaded) {
-    // Saving blank fields would overwrite an existing candidate's stored title and blurb.
-    toast("The candidate list is still loading — wait a moment, or fill in the title and blurb, then try again", "error");
-    return;
+    // Saving blank fields would overwrite an existing candidate's stored title and blurb,
+    // so wait for the live list (it loads on demand if it hasn't yet).
+    toast("Checking the candidate list…");
+    createCandidateInFlight = true; // ignore repeat clicks while we wait
+    const listOk = await ensureCandidatesLoaded();
+    createCandidateInFlight = false;
+    if (!listOk) {
+      toast("Couldn't load the candidate list — try again, or fill in the title and blurb", "error");
+      return;
+    }
   }
+  const known = state.allCandidates.find(c => c.id === candidateId);
   if (known && fieldsAreBlank) {
     currentTitle = known.title || "";
     skills = known.skills || "";
@@ -5063,9 +5225,16 @@ function setBulkPasteSubmitLocked(locked) {
 async function submitBulkPaste(branchId) {
   if (bulkPasteSubmitInFlight) return; // already processing this exact click — ignore any repeat
   if (!state.candidatesLoaded) {
-    // Without the stored list, candidates already in the planner would look new and be overwritten.
-    toast("The candidate list is still loading — wait a moment and try again", "error");
-    return;
+    // Without the stored list, candidates already in the planner would look new and be overwritten,
+    // so wait for the live list (it loads on demand if it hasn't yet).
+    toast("Checking the candidate list…");
+    bulkPasteSubmitInFlight = true; // ignore repeat clicks while we wait
+    const listOk = await ensureCandidatesLoaded();
+    bulkPasteSubmitInFlight = false;
+    if (!listOk) {
+      toast("Couldn't load the candidate list — try again in a minute", "error");
+      return;
+    }
   }
 
   const branch = state.branches.find(b => b.branchId === branchId);
@@ -5853,9 +6022,17 @@ if (!getUserName()) {
     gateInput.addEventListener("keydown", e => { if (e.key === "Enter") submitNameGate(); });
   }, 0);
 } else {
-  renderWorkspace(); // shows the calendar shell immediately
-  loadAllCampaigns(); // fills it in once data arrives
-  loadAllCandidates();
+  startDataLoad();
+}
+
+// Shows the calendar shell immediately, then the saved copy of the lists if this
+// browser has one, while the live campaign list loads. The candidate list is
+// NOT fetched here — it's loaded when an email is opened (see warmCandidates).
+function startDataLoad() {
+  renderWorkspace();
+  renderDataStatus();
+  hydrateFromCache();
+  loadAllCampaigns();
 }
 
 function submitNameGate() {
@@ -5865,9 +6042,7 @@ function submitNameGate() {
   document.getElementById("nameGate").style.display = "none";
   document.querySelector(".shell").style.visibility = "visible";
   renderNameBlock();
-  renderWorkspace();
-  loadAllCampaigns();
-  loadAllCandidates();
+  startDataLoad();
 }
 </script>
 </body>
