@@ -3244,6 +3244,7 @@ function renderCampaignCard() {
       ? `<button class="btn btn-danger btn-sm" onclick="confirmDeleteCampaign('${c.Title}')">Delete Campaign</button>`
       : `<button class="btn btn-ghost btn-sm" disabled title="Only campaigns that are Not Started or In Progress can be deleted" style="opacity:.55;cursor:not-allowed;">Delete Campaign</button>`
     }
+    <button class="btn btn-ghost btn-sm" onclick="confirmDuplicateCampaign()" title="Start a new campaign with the same emails and candidates">⧉ Duplicate</button>
     ${status === "Sent"
       ? `<button class="btn btn-ghost btn-sm" disabled style="opacity:.55;cursor:not-allowed;">✓ Sent</button>`
       : status === "Scheduled"
@@ -3253,6 +3254,97 @@ function renderCampaignCard() {
     </div>
   `;
   return card;
+}
+
+// Duplicate: a new campaign with the same emails and, most importantly, the same
+// candidates in each one. Candidate records are shared, so copying a list is one
+// small "link" call per candidate (in the original order). The copy starts fresh:
+// Not Started, no campaign link, no metrics, no AI insights, A/B variants cleared.
+function confirmDuplicateCampaign() {
+  const c = state.campaign;
+  if (!c) return;
+  const newId = generateCampaignName(state.industry);
+  const n = state.branches.length;
+  showConfirmModal({
+    title: "Duplicate this campaign?",
+    message: `Creates "${newId}" with the same ${n} email${n === 1 ? "" : "s"} and the same candidates in each one. Copied: email names, subject lines, content, criteria and candidates. Not copied: status (starts at Not Started), campaign link, metrics and AI insights. It can take a minute or two for a large campaign.`,
+    confirmLabel: "Duplicate Campaign",
+    onConfirm: () => duplicateCampaign()
+  });
+}
+
+async function duplicateCampaign() {
+  const src = state.campaign;
+  if (!src || state.duplicating) return;
+  state.duplicating = true;
+  const industry = state.industry;
+  const campaignId = generateCampaignName(industry);
+  const sendDate = new Date().toISOString().slice(0, 10);
+  const srcBranches = [...state.branches].sort((a, z) => (a.sortOrder || 0) - (z.sortOrder || 0));
+  const retry = async fn => { try { return await fn(); } catch (e) { return await fn(); } };
+  const inBatches = async (items, size, fn) => {
+    for (let i = 0; i < items.length; i += size) await Promise.all(items.slice(i, i + size).map(fn));
+  };
+  let failures = 0;
+  showLoadingOverlay("Duplicating campaign…");
+  try {
+    await callFlow(FLOW_URLS.upsertCampaign, {
+      campaignId, industry, status: "Not Started", sendDate,
+      notes: `Duplicated from ${src.Title}.`, campaignLink: "",
+      aiInsights: "", aiInsightsGeneratedAt: "", lastEditedBy: getUserName()
+    });
+
+    // 1. The emails.
+    const plan = srcBranches.map((b, i) => ({ src: b, newId: genId("BR"), sortOrder: i, ids: [] }));
+    await inBatches(plan, 3, async p => {
+      const b = p.src;
+      await retry(() => callFlow(FLOW_URLS.upsertBranch, {
+        branchId: p.newId, campaignId, name: b.name, subjectLine: b.subjectLine || "",
+        status: "Not Started", sortOrder: p.sortOrder,
+        sender: b.sender, senderTitle: b.senderTitle, senderEmail: b.senderEmail, senderPhone: b.senderPhone,
+        intro: b.intro, outro: b.outro, ctaText: b.ctaText, ctaLink: b.ctaLink,
+        criteria: b.criteria, notes: b.notes, pendingCandidateIds: b.pendingCandidateIds || "", subjectLineVariants: "[]",
+        replies: 0, sent: 0, opens: 0, clicks: 0, actions: 0, bounces: 0, unsubs: 0,
+        totalClicks: 0, pageViews: 0, jobViews: 0, sendDate
+      }));
+    });
+
+    // 2. Each email's candidate list, in order.
+    showLoadingOverlay("Duplicating campaign — reading candidates…");
+    await inBatches(plan, 3, async p => {
+      try {
+        if (Array.isArray(p.src.candidates)) p.ids = p.src.candidates.map(c => String(c.candidateId));
+        else {
+          const data = await retry(() => callFlow(FLOW_URLS.getBranchCandidates, { branchId: p.src.branchId }));
+          p.ids = (data.candidates || []).filter(x => x.Title).map(x => String(x.Title));
+        }
+      } catch (err) { failures++; p.failed = true; }
+    });
+
+    // 3. Link them into the copy: in order within an email, a few emails at a time.
+    const total = plan.reduce((s, p) => s + p.ids.length, 0);
+    let done = 0;
+    await inBatches(plan, 3, async p => {
+      for (const candidateId of p.ids) {
+        try { await retry(() => callFlow(FLOW_URLS.upsertBranchCandidate, { branchId: p.newId, candidateId })); }
+        catch (err) { failures++; }
+        done++;
+        if (done % 5 === 0 || done === total) showLoadingOverlay(`Duplicating campaign — candidates ${done} of ${total}…`);
+      }
+    });
+
+    toast(failures
+      ? `Campaign duplicated, but ${failures} step${failures === 1 ? "" : "s"} failed — check the candidate lists`
+      : `Campaign duplicated (${total} candidate${total === 1 ? "" : "s"} copied)`, failures ? "error" : "success");
+    await loadAllCampaigns();
+    await loadCampaign(campaignId);
+  } catch (err) {
+    toast("Couldn't duplicate the campaign: " + err.message, "error");
+    await loadAllCampaigns();
+  } finally {
+    hideLoadingOverlay();
+    state.duplicating = false;
+  }
 }
 
 function confirmDeleteCampaign(campaignId) {
