@@ -1992,7 +1992,8 @@ async function runPoolImport(onlyFailed) {
    carry no state. Saved with importCandidates mode "backfill", which never
    touches the pool fields and only fills State when it's blank.
    ========================================================= */
-const BACKFILL_CAMPAIGN_CONCURRENCY = 2;
+const BACKFILL_CAMPAIGN_CONCURRENCY = 1;
+const BACKFILL_CALL_TIMEOUT_MS = 60000; // a hung request is abandoned and retried instead of stalling the scan
 const BACKFILL_BRANCH_CONCURRENCY = 3;
 const RECENT_USE_WEEKS = 12;
 
@@ -2121,7 +2122,7 @@ async function scanCampaignsForBackfill(full) {
     const scanBranch = async (c, br, entries) => {
       for (let attempt = 0; attempt < 2; attempt++) {
         try {
-          const data = await callFlow(FLOW_URLS.getBranchCandidates, { branchId: br.branchId });
+          const data = await callFlow(FLOW_URLS.getBranchCandidates, { branchId: br.branchId }, BACKFILL_CALL_TIMEOUT_MS);
           (data.candidates || []).forEach(x => { if (x.Title) { note(String(x.Title), c, br.name); entries.push([String(x.Title), br.name]); } });
           return true;
         } catch (err) { /* retry once */ }
@@ -2133,7 +2134,7 @@ async function scanCampaignsForBackfill(full) {
     const scanCampaign = async (c) => {
       let branches = null;
       for (let attempt = 0; attempt < 2 && !branches; attempt++) {
-        try { branches = (await callFlow(FLOW_URLS.getCampaignState, { campaignId: c.campaignId })).branches || []; }
+        try { branches = (await callFlow(FLOW_URLS.getCampaignState, { campaignId: c.campaignId }, BACKFILL_CALL_TIMEOUT_MS)).branches || []; }
         catch (err) { /* retry once */ }
       }
       if (!branches) failures++; // couldn't even list its emails — don't remember it as read
