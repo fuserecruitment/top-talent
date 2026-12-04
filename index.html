@@ -2014,6 +2014,8 @@ function backfillPanelHtml() {
   } else {
     const s = b.summary;
     const pending = b.pending || [];
+    const toClear = b.toClear || [];
+    const total = pending.length + toClear.length;
     const upToDate = b.compareFailed ? 0 : b.rows.length - pending.length - (b.notInList || 0);
     const sample = pending.slice(0, 8).map(r => `<tr><td>${escapeHtml(r.candidateId)}</td><td>${escapeHtml(r.lastUsedDate)}</td>
       <td>${escapeHtml(r.lastUsedCampaign)}</td><td>${escapeHtml(r.industry || "—")}</td><td>${escapeHtml(r.state || "—")}</td></tr>`).join("");
@@ -2021,19 +2023,21 @@ function backfillPanelHtml() {
     body = `
       ${b.error ? `<div class="pool-note" style="color:var(--warn);">⚠ ${escapeHtml(b.error)}</div>` : ""}
       <div class="pool-stats">
-        <div class="pool-stat"><b>${s.read}</b><span>campaign${s.read === 1 ? "" : "s"} read this time${s.reused ? ` · ${s.reused} sent campaign${s.reused === 1 ? "" : "s"} read before, not re-read` : ""}${s.skipped ? ` · ${s.skipped} skipped — no send date` : ""}</span></div>
+        <div class="pool-stat"><b>${s.read}</b><span>campaign${s.read === 1 ? "" : "s"} read this time${s.reused ? ` · ${s.reused} sent campaign${s.reused === 1 ? "" : "s"} read before, not re-read` : ""}${s.skipped ? ` · ${s.skipped} skipped — not sent yet` : ""}</span></div>
         <div class="pool-stat"><b>${b.rows.length}</b><span>candidates found in campaigns</span></div>
         <div class="pool-stat"><b>${pending.length}</b><span>to save${b.compareFailed ? "" : " (new or changed)"}</span></div>
+        ${toClear.length ? `<div class="pool-stat"><b>${toClear.length}</b><span>to clear — last-used set by a campaign that hasn't been sent</span></div>` : ""}
         ${b.compareFailed ? "" : `<div class="pool-stat"><b>${upToDate}</b><span>already saved — nothing to do</span></div>`}
         <div class="pool-stat"><b>${s.withState}</b><span>with a state from the email name</span></div>
-        <div class="pool-stat"><b>${s.recent}</b><span>used in the last ${RECENT_USE_WEEKS} weeks or booked ahead</span></div>
+        <div class="pool-stat"><b>${s.recent}</b><span>used in a sent campaign in the last ${RECENT_USE_WEEKS} weeks</span></div>
       </div>
       ${b.compareFailed ? `<div class="pool-note" style="color:var(--warn);">⚠ Couldn't check which candidates are already saved, so all of them are listed. Saving again is harmless — it just rewrites the same values.</div>` : ""}
       ${pending.length ? `<div class="metrics-table-wrap" style="margin:8px 0;"><table class="metrics-table"><thead><tr><th>Bullhorn ID</th><th>Last used</th><th>Campaign</th><th>Industry</th><th>State</th></tr></thead><tbody>${sample}</tbody></table></div>
-      <div class="pool-note">Showing the first ${Math.min(8, pending.length)} of ${pending.length} still to save, most recently used first. Last used is the campaign's send date, so a candidate booked into a future campaign shows a future date.</div>`
-      : `<div class="pool-note">✅ Everything found in campaigns is already saved — there's nothing to save.</div>`}
+      <div class="pool-note">Showing the first ${Math.min(8, pending.length)} of ${pending.length} still to save, most recently used first. Last used is the send date of the most recent sent campaign.</div>`
+      : ""}
+      ${total ? "" : `<div class="pool-note">✅ Everything found in sent campaigns is already saved — there's nothing to save.</div>`}
       <div style="display:flex;gap:8px;margin-top:10px;">
-        <button class="btn btn-primary" id="backfillSaveBtn" onclick="saveBackfill()" ${b.saving || !pending.length ? "disabled" : ""}>${b.saving ? "Saving…" : `Save to ${pending.length} candidate${pending.length === 1 ? "" : "s"}`}</button>
+        <button class="btn btn-primary" id="backfillSaveBtn" onclick="saveBackfill()" ${b.saving || !total ? "disabled" : ""}>${b.saving ? "Saving…" : `Save to ${total} candidate${total === 1 ? "" : "s"}`}</button>
         <button class="btn btn-ghost" onclick="state.backfill=null;renderWorkspace()" ${b.saving ? "disabled" : ""}>Discard</button>
         ${s.reused ? `<button class="btn btn-ghost btn-sm" style="margin-left:auto;" title="Forget what was read before and read every campaign again — takes a few minutes" onclick="scanCampaignsForBackfill(true)" ${b.saving ? "disabled" : ""}>Re-read every campaign</button>` : ""}
       </div>
@@ -2043,7 +2047,7 @@ function backfillPanelHtml() {
   return `
     <details class="insights-details" ${state.backfill ? "open" : ""}>
       <summary>🕘 Backfill from past campaigns — last used, industry &amp; state</summary>
-      <div class="pool-note" style="margin:6px 0 10px;">Reads campaigns' emails to record when each candidate was last used. A campaign that's been marked Sent is read once and then remembered in this browser, so later scans only read campaigns that are new or still in progress (the first scan takes a few minutes). Nothing is saved until you review the results and click Save, and candidates whose saved details already match are left out.</div>
+      <div class="pool-note" style="margin:6px 0 10px;">Reads the emails of campaigns that have been marked Sent to record when each candidate was last used. Each Sent campaign is read once and then remembered in this browser, so later scans only read campaigns that are new or still in progress (the first scan takes a few minutes). Nothing is saved until you review the results and click Save, and candidates whose saved details already match are left out.</div>
       ${body}
     </details>`;
 }
@@ -2057,8 +2061,18 @@ function backfillPanelHtml() {
 function computeBackfillPending(b, listOk, fallback) {
   b.compareFailed = !listOk;
   b.notInList = 0;
+  b.toClear = [];
   if (!listOk) { b.pending = fallback; return; }
   const stored = new Map(state.allCandidates.map(c => [String(c.id), c]));
+  // Candidates stamped from a campaign that hasn't been sent (e.g. one that was
+  // In Review when an earlier backfill ran) and not found in any sent campaign:
+  // their last-used details should be cleared.
+  const unsentNames = new Set((state.allCampaigns || []).filter(c => campaignStatusOf(c) !== "Sent").map(c => c.campaignId));
+  const found = new Set(b.rows.map(r => r.candidateId));
+  state.allCandidates.forEach(c => {
+    if (c.lastUsedDate && unsentNames.has(c.lastUsedCampaign) && !found.has(String(c.id)))
+      b.toClear.push({ candidateId: String(c.id), lastUsedDate: "", lastUsedCampaign: "", industry: "", state: "" });
+  });
   b.pending = b.rows.filter(r => {
     const c = stored.get(r.candidateId);
     if (!c) { b.notInList++; return false; } // not in the list, so the flow would skip it anyway
@@ -2089,7 +2103,8 @@ async function scanCampaignsForBackfill(full) {
   };
   try {
     if (!(await loadAllCampaigns())) throw new Error("Couldn't load the campaign list to scan.");
-    const campaigns = state.allCampaigns.filter(c => c.sendDate);
+    // Only campaigns that have actually been sent count as "last used".
+    const campaigns = state.allCampaigns.filter(c => c.sendDate && campaignStatusOf(c) === "Sent");
     const skipped = state.allCampaigns.length - campaigns.length;
     const usage = new Map(); // candidateId -> { date, campaign, industry, state }
     let branchCalls = 0, failures = 0;
@@ -2187,10 +2202,10 @@ async function scanCampaignsForBackfill(full) {
 
 async function saveBackfill() {
   const b = state.backfill;
-  if (!b || b.saving || !(b.pending || []).length) return;
+  if (!b || b.saving || !((b.pending || []).length + (b.toClear || []).length)) return;
   b.saving = true; b.result = null;
   renderWorkspace();
-  const rows = b.pending.map(r => ({ mode: "backfill", ...r }));
+  const rows = [...b.pending, ...(b.toClear || [])].map(r => ({ mode: "backfill", ...r }));
   const batches = [];
   for (let i = 0; i < rows.length; i += POOL_BATCH_SIZE) batches.push(rows.slice(i, i + POOL_BATCH_SIZE));
   let sent = 0, failed = 0, done = 0, next = 0;
@@ -3103,6 +3118,7 @@ function renderCalendarView() {
 function toggleRenameForm() {
   const box = document.getElementById("renameFormBox");
   if (!box) return;
+  if (state.campaign && state.campaign.Status && state.campaign.Status.Value === "Sent") return; // a sent campaign keeps its name
   if (box.dataset.open === "true") {
     box.innerHTML = "";
     box.dataset.open = "false";
@@ -3198,7 +3214,7 @@ function renderCampaignCard() {
   card.innerHTML = `
     <div class="campaign-head">
       <div>
-        <h2>${c.Title} <button class="rename-toggle-link" onclick="toggleRenameForm()">Rename</button></h2>
+        <h2>${c.Title} ${status === "Sent" ? "" : `<button class="rename-toggle-link" onclick="toggleRenameForm()">Rename</button>`}</h2>
         <div id="renameFormBox"></div>
         <div class="meta-line">Last edited by ${c.LastEditedBy || "—"} · ${fmtDate(c.Modified)}</div>
         ${c.CampaignLink ? `<div class="meta-line"><a href="${c.CampaignLink}" target="_blank">🔗 Open Campaign in Bullhorn</a></div>` : ""}
@@ -3215,7 +3231,7 @@ function renderCampaignCard() {
       </div>
       <div>
         <label>Send Date</label>
-        ${dateFieldHtml("campaignSendDate", c.SendDate ? c.SendDate.slice(0,10) : "")}
+        ${dateFieldHtml("campaignSendDate", c.SendDate ? c.SendDate.slice(0,10) : "", status === "Sent" ? 'disabled title="This campaign has been sent, so its send date can no longer be changed"' : "")}
       </div>
     </div>
     <label>Campaign Link</label>
@@ -3506,14 +3522,15 @@ async function saveCampaign() {
   const c = state.campaign;
   const oldStatus = (c.Status && c.Status.Value) || "Not Started";
   let status = document.getElementById("campaignStatus").value;
-  const sendDate = document.getElementById("campaignSendDate").value;
+  let sendDate = document.getElementById("campaignSendDate").value;
   const notes = document.getElementById("campaignNotes").value;
   let campaignLink = document.getElementById("campaignLink").value;
 
-  // Once sent, the status and the link are final.
+  // Once sent, the status, the link and the send date are final.
   if (oldStatus === "Sent") {
     status = "Sent";
     campaignLink = c.CampaignLink || "";
+    if (c.SendDate) sendDate = c.SendDate.slice(0, 10);
   }
 
   if (status === "Not Started" && !campaignIsAtDefaults(notes, campaignLink)) {
@@ -4351,6 +4368,10 @@ async function deleteBranch(branchId) {
 }
 
 async function addNewBranch() {
+  if (state.campaign && state.campaign.Status && state.campaign.Status.Value === "Sent") {
+    toast("This campaign has been sent, so emails can no longer be added to it", "error");
+    return;
+  }
   await withLoading("Adding branch…", async () => {
     const id = genId("BR");
     try {
