@@ -464,6 +464,12 @@
   .scb-value{flex:1;min-width:0;word-break:break-word;}
   .scb-all{margin-top:4px;}
   .sender-pick-row{margin-bottom:6px;}
+  .link-bar{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin:2px 0 6px;}
+  .link-bar .link-hint{font-size:11.5px;color:var(--ink-soft);}
+  .link-form{display:none;align-items:center;gap:8px;flex-wrap:wrap;margin:0 0 8px;padding:8px 10px;background:#f6f7f9;border:1px solid var(--line);border-radius:8px;}
+  .link-form .link-words{font-size:12.5px;color:var(--ink-soft);max-width:240px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}
+  .link-form input{flex:1;min-width:220px;}
+  .preview-section-text a{color:var(--accent);text-decoration:underline;}
   .required-mark{color:var(--warn);margin-left:2px;}
   .rename-toggle-link{
     background:none;border:none;color:var(--accent);font-size:12px;font-weight:600;
@@ -3641,7 +3647,127 @@ const BRANCH_DEFAULTS = {
 };
 
 /* =========================================================
-   SENDERS — a dropdown of saved consultants. The shared list lives in
+   LINKS in the Intro / Outro - stored as plain text like
+   "see [our website](https://example.com)" so it survives SharePoint and
+   the textarea; turned into a real <a> in the preview and the copied email.
+   ========================================================= */
+const LINK_MD_RE = /\[([^\[\]\n]+)\]\(((?:https?:\/\/|mailto:)[^\s)"']+)\)/g;
+
+// Plain text (with [words](url)) -> safe HTML, newlines -> <br>.
+function linkifyHtml(text) {
+  return escapeHtml(text || "").replace(LINK_MD_RE, (m, label, url) => `<a href="${url}">${label}</a>`).replace(/\n/g, "<br>");
+}
+
+function normalizeLinkUrl(raw) {
+  let u = (raw || "").trim();
+  if (!u) return null;
+  if (/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(u) && !/^[a-z]+:/i.test(u)) u = "mailto:" + u;
+  else if (!/^[a-z][a-z0-9+.-]*:/i.test(u) && /^\S+\.\S+$/.test(u)) u = "https://" + u;
+  if (!/^(https?:\/\/|mailto:)\S+$/i.test(u)) return null;
+  return u.replace(/\(/g, "%28").replace(/\)/g, "%29").replace(/"/g, "%22").replace(/'/g, "%27").replace(/</g, "%3C").replace(/>/g, "%3E");
+}
+
+// The [words](url) token that fully contains the range [s, e], if any.
+function findLinkAt(value, s, e) {
+  LINK_MD_RE.lastIndex = 0;
+  let m;
+  while ((m = LINK_MD_RE.exec(value))) {
+    if (m.index <= s && e <= m.index + m[0].length) return { start: m.index, end: m.index + m[0].length, label: m[1], url: m[2] };
+  }
+  return null;
+}
+
+const linkDrafts = {};
+function linkEls(branchId, field) {
+  return {
+    ta: document.getElementById(`branch${field}-${branchId}`),
+    form: document.getElementById(`linkForm${field}-${branchId}`),
+    url: document.getElementById(`linkUrl${field}-${branchId}`),
+    words: document.getElementById(`linkWords${field}-${branchId}`)
+  };
+}
+
+function linkToolbarHtml(branchId, field) {
+  return `<div class="link-bar">
+      <button type="button" class="btn btn-ghost btn-sm" onclick="startAddLink('${branchId}','${field}')" title="Select some words first (Ctrl+K)">🔗 Add link</button>
+      <button type="button" class="btn btn-ghost btn-sm" onclick="removeLink('${branchId}','${field}')" title="Click inside a link, then remove it (the words stay)">Remove link</button>
+      <span class="link-hint">Select the words to link, then click Add link (or Ctrl+K).</span>
+    </div>
+    <div class="link-form" id="linkForm${field}-${branchId}">
+      <span class="link-words" id="linkWords${field}-${branchId}"></span>
+      <input type="text" id="linkUrl${field}-${branchId}" placeholder="Paste the link - https://..."
+        onkeydown="if(event.key==='Enter'){event.preventDefault();applyLink('${branchId}','${field}');}else if(event.key==='Escape'){cancelLink('${branchId}','${field}');}">
+      <button type="button" class="btn btn-primary btn-sm" onclick="applyLink('${branchId}','${field}')">Apply</button>
+      <button type="button" class="btn btn-ghost btn-sm" onclick="cancelLink('${branchId}','${field}')">Cancel</button>
+    </div>`;
+}
+
+function linkKey(ev, branchId, field) {
+  if ((ev.ctrlKey || ev.metaKey) && !ev.shiftKey && !ev.altKey && ev.key.toLowerCase() === "k") {
+    ev.preventDefault();
+    startAddLink(branchId, field);
+  }
+}
+
+function startAddLink(branchId, field) {
+  const { ta, form, url, words } = linkEls(branchId, field);
+  if (!ta || !form) return;
+  let s = ta.selectionStart, e = ta.selectionEnd;
+  const existing = findLinkAt(ta.value, s, e);
+  let draft;
+  if (existing) {
+    draft = { start: existing.start, end: existing.end, label: existing.label, url: existing.url };
+  } else {
+    // Ignore stray spaces/line breaks at the edges of the selection (double-click often grabs one).
+    while (s < e && /\s/.test(ta.value[s])) s++;
+    while (e > s && /\s/.test(ta.value[e - 1])) e--;
+    const label = ta.value.slice(s, e);
+    if (!label) { toast("Select the words you want to turn into a link first", "error"); return; }
+    if (/[\[\]\n]/.test(label)) { toast("Select a single line of words without [ ] brackets", "error"); return; }
+    draft = { start: s, end: e, label, url: "" };
+  }
+  linkDrafts[`${field}-${branchId}`] = draft;
+  words.textContent = `Link “${draft.label}” to:`;
+  url.value = draft.url;
+  form.style.display = "flex";
+  url.focus(); url.select();
+}
+
+function cancelLink(branchId, field) {
+  const { form } = linkEls(branchId, field);
+  delete linkDrafts[`${field}-${branchId}`];
+  if (form) form.style.display = "none";
+}
+
+function applyLink(branchId, field) {
+  const { ta, url } = linkEls(branchId, field);
+  const draft = linkDrafts[`${field}-${branchId}`];
+  if (!ta || !draft) return;
+  const href = normalizeLinkUrl(url.value);
+  if (!href) { toast("That doesn't look like a link - try something like https://www.fuserecruitment.com", "error"); url.focus(); return; }
+  const md = `[${draft.label}](${href})`;
+  ta.value = ta.value.slice(0, draft.start) + md + ta.value.slice(draft.end);
+  ta.dispatchEvent(new Event("input", { bubbles: true }));
+  cancelLink(branchId, field);
+  ta.focus();
+  ta.setSelectionRange(draft.start + md.length, draft.start + md.length);
+  toast("Link added - you'll see it in the Preview & Send tab", "success");
+}
+
+function removeLink(branchId, field) {
+  const { ta } = linkEls(branchId, field);
+  if (!ta) return;
+  const hit = findLinkAt(ta.value, ta.selectionStart, ta.selectionEnd);
+  if (!hit) { toast("Click inside a link first (it looks like [words](https://...))", "error"); return; }
+  ta.value = ta.value.slice(0, hit.start) + hit.label + ta.value.slice(hit.end);
+  ta.dispatchEvent(new Event("input", { bubbles: true }));
+  ta.focus();
+  ta.setSelectionRange(hit.start, hit.start + hit.label.length);
+  toast("Link removed", "success");
+}
+
+/* =========================================================
+   SENDERS - a dropdown of saved consultants. The shared list lives in
    SharePoint (getSenders / saveSender flows); until those exist the list is
    built from the senders already used in this campaign's emails.
    ========================================================= */
@@ -4036,13 +4162,15 @@ function renderComposeTab(branch, isDenied) {
     <div class="card">
       <div class="section-title"><span class="bar"></span>Intro Copy</div>
       <label>Opening / Intro Paragraph</label>
-      <textarea id="branchIntro-${branch.branchId}" ${dis}>${branch.intro || ""}</textarea>
+      ${dis ? "" : linkToolbarHtml(branch.branchId, "Intro")}
+      <textarea id="branchIntro-${branch.branchId}" ${dis} onkeydown="linkKey(event,'${branch.branchId}','Intro')">${branch.intro || ""}</textarea>
     </div>
 
     <div class="card">
       <div class="section-title"><span class="bar"></span>Outro Copy</div>
       <label>Closing / Outro Paragraph</label>
-      <textarea id="branchOutro-${branch.branchId}" ${dis}>${branch.outro || ""}</textarea>
+      ${dis ? "" : linkToolbarHtml(branch.branchId, "Outro")}
+      <textarea id="branchOutro-${branch.branchId}" ${dis} onkeydown="linkKey(event,'${branch.branchId}','Outro')">${branch.outro || ""}</textarea>
     </div>
 
     <div class="card">
@@ -5966,13 +6094,13 @@ function renderReviewPreviewContent(branch) {
     <div id="revVariants-${branchId}" style="margin-top:10px;"></div>
 
     <div class="preview-section-text" id="revIntro-${branchId}" style="margin-top:14px;">
-      ${(branch.intro || "").replace(/\n/g, "<br>")}
+      ${linkifyHtml(branch.intro)}
     </div>
 
     <div id="revCandidates-${branchId}" style="margin:16px 0;"></div>
 
     <div class="preview-section-text" id="revOutro-${branchId}">
-      ${(branch.outro || "").replace(/\n/g, "<br>")}
+      ${linkifyHtml(branch.outro)}
     </div>
 
     <div class="preview-sig" style="margin-top:18px;">${sig}</div>
@@ -6409,8 +6537,8 @@ function renderPreviewInto(container, branchId) {
   // What actually gets copied for the combined block — greeting and sign-off
   // stripped out, since those are handled separately (merge tags / signature
   // block) rather than being pasted as literal text.
-  const introForCopy = escapeHtml(stripGreetingLine(intro)).replace(/\n/g, "<br>");
-  const outroForCopy = escapeHtml(stripSignoffLine(outro)).replace(/\n/g, "<br>");
+  const introForCopy = linkifyHtml(stripGreetingLine(intro));
+  const outroForCopy = linkifyHtml(stripSignoffLine(outro));
   const mainCopyHtml = `${introForCopy ? `<p>${introForCopy}</p><p>&nbsp;</p>` : ""}${candidatesHtmlForCopy}${outroForCopy ? `<p>${outroForCopy}</p>` : ""}`;
 
   const { variants } = parseAbTest(branch);
@@ -6439,9 +6567,9 @@ function renderPreviewInto(container, branchId) {
       </div>
       <div class="preview-copy-row">
         <div class="preview-section-text" style="flex:1;">
-          <p>${intro.replace(/\n/g, "<br>")}</p>
+          <p>${linkifyHtml(intro)}</p>
           <div>${candidatesHtml}</div>
-          <p>${outro.replace(/\n/g, "<br>")}</p>
+          <p>${linkifyHtml(outro)}</p>
         </div>
         <button class="copy-btn" onclick="copyPreviewSection('${branchId}','Main',this)" title="Copy intro, candidates, and outro (greeting and sign-off excluded)">⧉</button>
       </div>
