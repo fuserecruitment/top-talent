@@ -2606,6 +2606,28 @@ function cancelNewCampaignForm() {
   renderWorkspace();
 }
 
+// A new campaign's emails start with the sender used for the same-named email in the
+// most recent campaign of that industry (so only changed senders need re-picking).
+const normEmailName = n => (n || "").replace(/\s+/g, " ").trim().toLowerCase();
+async function previousSenders(industry) {
+  const prior = state.allCampaigns
+    .filter(c => c.sendDate && (c.industry || "").toLowerCase() === (industry || "").toLowerCase())
+    .sort((a, z) => (z.sendDate || "").localeCompare(a.sendDate || "")).slice(0, 3);
+  for (const c of prior) {
+    try {
+      const data = await callFlow(FLOW_URLS.getCampaignState, { campaignId: c.campaignId }, 30000);
+      const map = new Map();
+      (data.branches || []).forEach(b => {
+        const k = normEmailName(b.name);
+        if (!k || map.has(k) || !(b.sender || b.senderEmail)) return;
+        map.set(k, { sender: b.sender || "", senderTitle: b.senderTitle || "", senderEmail: b.senderEmail || "", senderPhone: b.senderPhone || "", senderWorkPhone: b.senderWorkPhone || "" });
+      });
+      if (map.size) return { from: c.campaignId, map };
+    } catch (e) { /* try the next most recent one */ }
+  }
+  return null;
+}
+
 async function submitNewCampaign() {
   const industry = document.getElementById("newCampaignIndustry").value;
   const campaignId = generateCampaignName(industry);
@@ -2621,6 +2643,16 @@ async function submitNewCampaign() {
         lastEditedBy: getUserName()
       });
 
+      const prev = mode === "blank" ? null : await previousSenders(industry);
+      let carried = 0;
+      const senderFor = name => {
+        const hit = prev && prev.map.get(normEmailName(name));
+        if (hit) carried++;
+        const x = hit || { sender: "%OWNER%", senderTitle: "%OWNERPOSITIONTITLE%", senderEmail: "%OWNEREMAIL%", senderPhone: "%OWNERMOBILE%", senderWorkPhone: "" };
+        return { sender: x.sender, senderTitle: x.senderTitle, senderEmail: x.senderEmail, senderPhone: x.senderPhone,
+                 ...(state.workPhoneSupported ? { senderWorkPhone: x.senderWorkPhone } : {}) };
+      };
+
       if (mode === "fy27") {
         const fy27Branches = FY27_TEMPLATES[industry] || [];
         // A few at a time: 33 sequential calls would take a long while.
@@ -2629,7 +2661,7 @@ async function submitNewCampaign() {
             branchId: genId("BR"), campaignId, name: t.name, subjectLine: "",
             status: "Not Started",
             sortOrder: i + j,
-            sender: "%OWNER%", senderTitle: "%OWNERPOSITIONTITLE%", senderEmail: "%OWNEREMAIL%", senderPhone: "%OWNERMOBILE%",
+            ...senderFor(t.name),
             intro: "", outro: "", ctaText: "New candidates are on our website now! Browse here.",
             ctaLink: "https://www.fuserecruitment.com/employers-available-candidates/",
             criteria: t.criteria || "", notes: t.notes || "", pendingCandidateIds: "", subjectLineVariants: "[]",
@@ -2664,7 +2696,7 @@ async function submitNewCampaign() {
             branchId: genId("BR"), campaignId, name: branchTemplates[i].name, subjectLine: "",
             status: "Not Started",
             sortOrder: i,
-            sender: "%OWNER%", senderTitle: "%OWNERPOSITIONTITLE%", senderEmail: "%OWNEREMAIL%", senderPhone: "%OWNERMOBILE%",
+            ...senderFor(branchTemplates[i].name),
             intro: "", outro: "", ctaText: "New candidates are on our website now! Browse here.",
             ctaLink: "https://www.fuserecruitment.com/employers-available-candidates/",
             criteria: branchTemplates[i].criteria || "", notes: "", pendingCandidateIds: "", subjectLineVariants: "[]",
@@ -2675,7 +2707,7 @@ async function submitNewCampaign() {
         }
       }
 
-      toast("Campaign created", "success");
+      toast(prev && carried ? `Campaign created — senders carried over from ${prev.from} for ${carried} email${carried === 1 ? "" : "s"}` : "Campaign created", "success");
       state.creatingCampaign = false;
       await loadAllCampaigns();
       await loadCampaign(campaignId);
