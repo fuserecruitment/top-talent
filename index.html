@@ -458,6 +458,12 @@
   .rsd-label{font-size:10.5px;font-weight:700;text-transform:uppercase;letter-spacing:.03em;color:var(--ink-soft);margin-bottom:2px;}
   .rsd-value{font-size:13.5px;color:var(--ink);}
   @media(max-width:480px){.review-senddetails{grid-template-columns:1fr;}}
+  .sender-copy-block{margin:2px 0 8px;}
+  .scb-row{display:flex;align-items:center;gap:8px;padding:2px 0;font-size:13.5px;}
+  .scb-label{width:64px;flex:none;font-size:10.5px;font-weight:700;text-transform:uppercase;letter-spacing:.03em;color:var(--ink-soft);}
+  .scb-value{flex:1;min-width:0;word-break:break-word;}
+  .scb-all{margin-top:4px;}
+  .sender-pick-row{margin-bottom:6px;}
   .required-mark{color:var(--warn);margin-left:2px;}
   .rename-toggle-link{
     background:none;border:none;color:var(--accent);font-size:12px;font-weight:600;
@@ -847,7 +853,7 @@
 /* =========================================================
    CONFIG — flow URLs and fixed reference lists
    ========================================================= */
-const FLOW_URLS = { getCampaignState: "https://top-talent-proxy.marketing-1b3.workers.dev/api/getCampaignState", upsertCampaign: "https://top-talent-proxy.marketing-1b3.workers.dev/api/upsertCampaign", upsertBranch: "https://top-talent-proxy.marketing-1b3.workers.dev/api/upsertBranch", upsertCandidate: "https://top-talent-proxy.marketing-1b3.workers.dev/api/upsertCandidate", upsertBranchCandidate: "https://top-talent-proxy.marketing-1b3.workers.dev/api/upsertBranchCandidate", lockBranch: "https://top-talent-proxy.marketing-1b3.workers.dev/api/lockBranch", removeBranchCandidate: "https://top-talent-proxy.marketing-1b3.workers.dev/api/removeBranchCandidate", getRoleTitles: "https://top-talent-proxy.marketing-1b3.workers.dev/api/getRoleTitles", getMetricsInsights: "https://top-talent-proxy.marketing-1b3.workers.dev/api/getMetricsInsights", reorderBranch: "https://top-talent-proxy.marketing-1b3.workers.dev/api/reorderBranch", reorderBranchCandidate: "https://top-talent-proxy.marketing-1b3.workers.dev/api/reorderBranchCandidate", getAllCandidates: "https://top-talent-proxy.marketing-1b3.workers.dev/api/getAllCandidates", getBranchCandidates: "https://top-talent-proxy.marketing-1b3.workers.dev/api/getBranchCandidates", getAllCampaigns: "https://top-talent-proxy.marketing-1b3.workers.dev/api/getAllCampaigns", getBranchTemplates: "https://top-talent-proxy.marketing-1b3.workers.dev/api/getBranchTemplates", deleteCampaign: "https://top-talent-proxy.marketing-1b3.workers.dev/api/deleteCampaign", deleteBranch: "https://top-talent-proxy.marketing-1b3.workers.dev/api/deleteBranch", getCampaignMetricsOverview: "https://top-talent-proxy.marketing-1b3.workers.dev/api/getCampaignMetricsOverview", renameCampaign: "https://top-talent-proxy.marketing-1b3.workers.dev/api/renameCampaign", getComments: "https://top-talent-proxy.marketing-1b3.workers.dev/api/getComments", addComment: "https://top-talent-proxy.marketing-1b3.workers.dev/api/addComment", toggleCommentResolved: "https://top-talent-proxy.marketing-1b3.workers.dev/api/toggleCommentResolved", importCandidates: "https://top-talent-proxy.marketing-1b3.workers.dev/api/importCandidates", getMappings: "https://top-talent-proxy.marketing-1b3.workers.dev/api/getMappings", saveMapping: "https://top-talent-proxy.marketing-1b3.workers.dev/api/saveMapping" };
+const FLOW_URLS = { getSenders: "https://top-talent-proxy.marketing-1b3.workers.dev/api/getSenders", saveSender: "https://top-talent-proxy.marketing-1b3.workers.dev/api/saveSender", getCampaignState: "https://top-talent-proxy.marketing-1b3.workers.dev/api/getCampaignState", upsertCampaign: "https://top-talent-proxy.marketing-1b3.workers.dev/api/upsertCampaign", upsertBranch: "https://top-talent-proxy.marketing-1b3.workers.dev/api/upsertBranch", upsertCandidate: "https://top-talent-proxy.marketing-1b3.workers.dev/api/upsertCandidate", upsertBranchCandidate: "https://top-talent-proxy.marketing-1b3.workers.dev/api/upsertBranchCandidate", lockBranch: "https://top-talent-proxy.marketing-1b3.workers.dev/api/lockBranch", removeBranchCandidate: "https://top-talent-proxy.marketing-1b3.workers.dev/api/removeBranchCandidate", getRoleTitles: "https://top-talent-proxy.marketing-1b3.workers.dev/api/getRoleTitles", getMetricsInsights: "https://top-talent-proxy.marketing-1b3.workers.dev/api/getMetricsInsights", reorderBranch: "https://top-talent-proxy.marketing-1b3.workers.dev/api/reorderBranch", reorderBranchCandidate: "https://top-talent-proxy.marketing-1b3.workers.dev/api/reorderBranchCandidate", getAllCandidates: "https://top-talent-proxy.marketing-1b3.workers.dev/api/getAllCandidates", getBranchCandidates: "https://top-talent-proxy.marketing-1b3.workers.dev/api/getBranchCandidates", getAllCampaigns: "https://top-talent-proxy.marketing-1b3.workers.dev/api/getAllCampaigns", getBranchTemplates: "https://top-talent-proxy.marketing-1b3.workers.dev/api/getBranchTemplates", deleteCampaign: "https://top-talent-proxy.marketing-1b3.workers.dev/api/deleteCampaign", deleteBranch: "https://top-talent-proxy.marketing-1b3.workers.dev/api/deleteBranch", getCampaignMetricsOverview: "https://top-talent-proxy.marketing-1b3.workers.dev/api/getCampaignMetricsOverview", renameCampaign: "https://top-talent-proxy.marketing-1b3.workers.dev/api/renameCampaign", getComments: "https://top-talent-proxy.marketing-1b3.workers.dev/api/getComments", addComment: "https://top-talent-proxy.marketing-1b3.workers.dev/api/addComment", toggleCommentResolved: "https://top-talent-proxy.marketing-1b3.workers.dev/api/toggleCommentResolved", importCandidates: "https://top-talent-proxy.marketing-1b3.workers.dev/api/importCandidates", getMappings: "https://top-talent-proxy.marketing-1b3.workers.dev/api/getMappings", saveMapping: "https://top-talent-proxy.marketing-1b3.workers.dev/api/saveMapping" };
 
 // Must match the exact Choice values in the TopTalentCampaigns.Industry column
 const INDUSTRIES = ["Insurance", "Manufacturing", "Trades", "Infrastructure"];
@@ -2465,6 +2471,8 @@ async function loadCampaign(campaignId) {
     } catch (e) { state.roleTitles = []; }
     renderRoleTitlesDatalist();
 
+    // The work-number field only appears once the flows return it (SharePoint column + flow updated).
+    if ((data.branches || []).some(b => "senderWorkPhone" in b)) state.workPhoneSupported = true;
     state.branches = (data.branches || []).map(b => ({
       branchId: b.branchId,
       name: b.name,
@@ -2475,6 +2483,7 @@ async function loadCampaign(campaignId) {
       senderTitle: b.senderTitle || "",
       senderEmail: b.senderEmail || "",
       senderPhone: b.senderPhone || "",
+      senderWorkPhone: b.senderWorkPhone || "",
       intro: b.intro || "",
       outro: b.outro || "",
       ctaText: b.ctaText || "New candidates are on our website now! Browse here.",
@@ -2809,6 +2818,7 @@ async function selectBranch(branchId) {
     }
   }
 
+  loadSenders(); // fills the sender dropdown when it arrives
   state.selectedBranchId = branchId;
   state.activeTab = "compose";
   state.workspaceMode = "branch";
@@ -3302,6 +3312,7 @@ async function duplicateCampaign() {
         branchId: p.newId, campaignId, name: b.name, subjectLine: b.subjectLine || "",
         status: "Not Started", sortOrder: p.sortOrder,
         sender: b.sender, senderTitle: b.senderTitle, senderEmail: b.senderEmail, senderPhone: b.senderPhone,
+        ...(state.workPhoneSupported ? { senderWorkPhone: b.senderWorkPhone || "" } : {}),
         intro: b.intro, outro: b.outro, ctaText: b.ctaText, ctaLink: b.ctaLink,
         criteria: b.criteria, notes: b.notes, pendingCandidateIds: b.pendingCandidateIds || "", subjectLineVariants: "[]",
         replies: 0, sent: 0, opens: 0, clicks: 0, actions: 0, bounces: 0, unsubs: 0,
@@ -3587,6 +3598,7 @@ const BRANCH_DEFAULTS = {
   senderTitle: ["", "%OWNERPOSITIONTITLE%"],
   senderEmail: ["", "%OWNEREMAIL%"],
   senderPhone: ["", "%OWNERMOBILE%"],
+  senderWorkPhone: [""],
   intro: [""],
   outro: [""],
   ctaText: ["", "New candidates are on our website now! Browse here."],
@@ -3595,6 +3607,127 @@ const BRANCH_DEFAULTS = {
   notes: [""],
   pendingCandidateIds: [""]
 };
+
+/* =========================================================
+   SENDERS — a dropdown of saved consultants. The shared list lives in
+   SharePoint (getSenders / saveSender flows); until those exist the list is
+   built from the senders already used in this campaign's emails.
+   ========================================================= */
+const cleanSp = v => (v || "").replace(/\s+/g, " ").trim();
+const normSender = x => ({
+  name: cleanSp(x.name || x.sender), position: cleanSp(x.position || x.title || x.senderTitle),
+  email: cleanSp(x.email || x.senderEmail), mobile: cleanSp(x.mobile || x.phone || x.senderPhone),
+  workPhone: cleanSp(x.workPhone || x.work || x.senderWorkPhone)
+});
+
+function knownSenders() {
+  const byEmail = new Map();
+  (state.senders || []).map(normSender).forEach(s => { if (s.email) byEmail.set(s.email.toLowerCase(), s); });
+  (state.branches || []).forEach(b => {
+    // (a branch's own `name` is the email's name, so map its sender fields explicitly)
+    const s = normSender({ name: b.sender, position: b.senderTitle, email: b.senderEmail, mobile: b.senderPhone, workPhone: b.senderWorkPhone });
+    if (!s.email || s.email.startsWith("%") || s.name.startsWith("%")) return; // merge fields aren't a person
+    const k = s.email.toLowerCase();
+    if (!byEmail.has(k)) byEmail.set(k, s);
+  });
+  return [...byEmail.values()].sort((a, z) => a.name.localeCompare(z.name));
+}
+
+function senderPickerOptions() {
+  return `<option value="">Choose a saved sender…</option>
+    <option value="__owner">Each recipient's own consultant (merge fields)</option>
+    ${knownSenders().map(s => `<option value="${escapeHtml(s.email.toLowerCase())}">${escapeHtml(s.name)}${s.position ? ` — ${escapeHtml(s.position)}` : ""}</option>`).join("")}
+    <option value="__new">＋ Add a new sender…</option>`;
+}
+
+function refreshSenderPickers() {
+  document.querySelectorAll('select[id^="senderPick-"]').forEach(sel => { sel.innerHTML = senderPickerOptions(); });
+}
+
+async function loadSenders() {
+  if (state.sendersLoaded || state.sendersLoading) return;
+  state.sendersLoading = true;
+  try {
+    const data = await callFlow(FLOW_URLS.getSenders, {}, 30000);
+    state.senders = (data.senders || []).map(normSender);
+    state.sendersShared = true;
+  } catch (err) {
+    state.senders = []; state.sendersShared = false; // flow not set up yet — fall back to the campaign's own senders
+  }
+  state.sendersLoading = false; state.sendersLoaded = true;
+  refreshSenderPickers();
+}
+
+function setSenderFields(branchId, v) {
+  const set = (id, val) => { const el = document.getElementById(`${id}-${branchId}`); if (el) { el.value = val; el.dispatchEvent(new Event("input", { bubbles: true })); } };
+  set("branchSender", v.name); set("branchSenderTitle", v.position); set("branchSenderEmail", v.email);
+  set("branchSenderPhone", v.mobile); set("branchSenderWork", v.workPhone || "");
+}
+
+function pickSender(branchId) {
+  const sel = document.getElementById(`senderPick-${branchId}`);
+  if (!sel || !sel.value) return;
+  const v = sel.value;
+  sel.value = ""; // it's a picker, not a state — the fields below hold the real values
+  if (v === "__owner") {
+    setSenderFields(branchId, { name: "%OWNER%", position: "%OWNERPOSITIONTITLE%", email: "%OWNEREMAIL%", mobile: "%OWNERMOBILE%", workPhone: "" });
+  } else if (v === "__new") {
+    setSenderFields(branchId, { name: "", position: "", email: "", mobile: "", workPhone: "" });
+    const nameEl = document.getElementById(`branchSender-${branchId}`);
+    if (nameEl) nameEl.focus();
+    toast("Fill in the sender's details, then click Save as sender to keep them in the list", "success");
+  } else {
+    const s = knownSenders().find(x => x.email.toLowerCase() === v);
+    if (s) setSenderFields(branchId, s);
+  }
+}
+
+async function saveSenderFromFields(branchId) {
+  const val = id => { const el = document.getElementById(`${id}-${branchId}`); return el ? el.value : ""; };
+  const s = normSender({ name: val("branchSender"), position: val("branchSenderTitle"), email: val("branchSenderEmail"), mobile: val("branchSenderPhone"), workPhone: val("branchSenderWork") });
+  if (!s.name || s.name.startsWith("%") || !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(s.email)) {
+    toast("Add the sender's name and a valid email first", "error");
+    return;
+  }
+  await withLoading("Saving sender…", async () => {
+    try {
+      await callFlow(FLOW_URLS.saveSender, s);
+      state.senders = (state.senders || []).filter(x => x.email.toLowerCase() !== s.email.toLowerCase()).concat([s]);
+      state.sendersShared = true;
+      refreshSenderPickers();
+      toast(`${s.name} saved to the sender list`, "success");
+    } catch (err) {
+      toast("Couldn't save to the shared sender list — " + err.message + " (the getSenders/saveSender flows may not be set up yet)", "error");
+    }
+  });
+}
+
+async function copySenderValue(btn, text) {
+  const value = text !== undefined ? text : (btn && btn.dataset.v) || "";
+  try {
+    await navigator.clipboard.writeText(value);
+    if (btn) {
+      const orig = btn.textContent;
+      btn.textContent = "✓"; btn.classList.add("copied");
+      setTimeout(() => { btn.textContent = orig; btn.classList.remove("copied"); }, 1200);
+    }
+  } catch (err) {
+    toast("Copy failed — try selecting the text manually", "error");
+  }
+}
+
+// Sender details for the preview, in the order they're pasted into Bullhorn:
+// email, name, position, phone, work number — each with its own copy button.
+function senderCopyBlockHtml(branchId, sd) {
+  const rows = [["Email", sd.email], ["Name", sd.name], ["Position", sd.position], ["Phone", sd.mobile], ["Work", sd.workPhone]]
+    .filter(([label, v]) => label !== "Work" || state.workPhoneSupported || v);
+  const all = rows.map(r => r[1] || "").join("\n");
+  return `<div class="sender-copy-block">
+    ${rows.map(([label, v]) => `<div class="scb-row"><span class="scb-label">${label}</span><span class="scb-value">${escapeHtml(v) || "—"}</span>
+      <button class="copy-btn" data-v="${escapeHtml(v || "")}" onclick="copySenderValue(this)" title="Copy ${label.toLowerCase()}">⧉</button></div>`).join("")}
+    <button class="btn btn-ghost btn-sm scb-all" data-v="${escapeHtml(all)}" onclick="copySenderValue(this)" title="Copy all of the above, one per line">⧉ Copy all</button>
+  </div>`;
+}
 
 function branchIsAtDefaults(fields) {
   return Object.keys(BRANCH_DEFAULTS).every(key => BRANCH_DEFAULTS[key].includes((fields[key] || "").trim()));
@@ -3827,6 +3960,10 @@ function renderComposeTab(branch, isDenied) {
       <div class="section-title"><span class="bar"></span>Email Settings</div>
       <label>Subject Line</label>
       <input type="text" id="branchSubject-${branch.branchId}" value="${branch.subjectLine || ""}" placeholder="e.g. Insurance Broker, Accounts..." ${dis}>
+      <div class="sender-pick-row">
+        <label>Sender</label>
+        <select id="senderPick-${branch.branchId}" onchange="pickSender('${branch.branchId}')" ${dis}>${senderPickerOptions()}</select>
+      </div>
       <div class="field-row">
         <div>
           <label>Sender Name</label>
@@ -3845,6 +3982,15 @@ function renderComposeTab(branch, isDenied) {
         <div>
           <label>Sender Mobile</label>
           <input type="text" id="branchSenderPhone-${branch.branchId}" value="${branch.senderPhone || ""}" ${dis}>
+        </div>
+      </div>
+      <div class="field-row">
+        <div>
+          ${state.workPhoneSupported ? `<label>Sender Work Number</label>
+          <input type="text" id="branchSenderWork-${branch.branchId}" value="${branch.senderWorkPhone || ""}" ${dis}>` : ""}
+        </div>
+        <div style="display:flex;align-items:flex-end;">
+          ${dis ? "" : `<button type="button" class="btn btn-ghost btn-sm" onclick="saveSenderFromFields('${branch.branchId}')" title="Keep these details in the sender dropdown for everyone">Save as sender</button>`}
         </div>
       </div>
     </div>
@@ -4164,6 +4310,7 @@ function buildBranchPayload(branch, overrides = {}) {
     sortOrder: branch.sortOrder || 0,
     sender: branch.sender, senderTitle: branch.senderTitle,
     senderEmail: branch.senderEmail, senderPhone: branch.senderPhone,
+    ...(state.workPhoneSupported ? { senderWorkPhone: branch.senderWorkPhone || "" } : {}),
     intro: branch.intro, outro: branch.outro,
     ctaText: branch.ctaText, ctaLink: branch.ctaLink,
     criteria: branch.criteria || "", notes: branch.notes || "",
@@ -4338,6 +4485,8 @@ async function saveBranch(branchId) {
   const senderTitle = document.getElementById(`branchSenderTitle-${branchId}`).value;
   const senderEmail = document.getElementById(`branchSenderEmail-${branchId}`).value;
   const senderPhone = document.getElementById(`branchSenderPhone-${branchId}`).value;
+  const workEl = document.getElementById(`branchSenderWork-${branchId}`);
+  const senderWorkPhone = workEl ? workEl.value : (branch.senderWorkPhone || "");
   const intro = document.getElementById(`branchIntro-${branchId}`).value;
   const outro = document.getElementById(`branchOutro-${branchId}`).value;
   const ctaText = document.getElementById(`branchCtaText-${branchId}`).value;
@@ -4370,7 +4519,7 @@ async function saveBranch(branchId) {
   }
 
   if (status === "Not Started" && (dirtyCandidates.length > 0 || !branchIsAtDefaults({
-    name, subjectLine, sender, senderTitle, senderEmail, senderPhone, intro, outro, ctaText, ctaLink, criteria, notes, pendingCandidateIds
+    name, subjectLine, sender, senderTitle, senderEmail, senderPhone, senderWorkPhone, intro, outro, ctaText, ctaLink, criteria, notes, pendingCandidateIds
   }))) {
     status = "In Progress";
   }
@@ -4386,10 +4535,10 @@ async function saveBranch(branchId) {
   await withLoading("Saving branch…", async () => {
     try {
       await callFlow(FLOW_URLS.upsertBranch, buildBranchPayload(branch, {
-        name, subjectLine, status, sender, senderTitle, senderEmail, senderPhone,
+        name, subjectLine, status, sender, senderTitle, senderEmail, senderPhone, senderWorkPhone,
         intro, outro, ctaText, ctaLink, criteria, notes, pendingCandidateIds
       }));
-      Object.assign(branch, { name, subjectLine, status, sender, senderTitle, senderEmail, senderPhone, intro, outro, ctaText, ctaLink, criteria, notes, pendingCandidateIds });
+      Object.assign(branch, { name, subjectLine, status, sender, senderTitle, senderEmail, senderPhone, senderWorkPhone, intro, outro, ctaText, ctaLink, criteria, notes, pendingCandidateIds });
       await maybeAdvanceCampaignStatus(status);
 
       let candFailures = 0;
@@ -5761,9 +5910,11 @@ function renderReviewPreviewContent(branch) {
   const senderTitle = branch.senderTitle || "";
   const senderEmail = branch.senderEmail || "";
   const senderPhone = branch.senderPhone || "";
+  const senderWorkPhone = branch.senderWorkPhone || "";
 
   let sig = `<p><strong>${sender}</strong><br>${senderTitle}<br><strong>Fuse Recruitment</strong>`;
   if (senderPhone) sig += `<br>Mobile: ${senderPhone}`;
+  if (senderWorkPhone) sig += `<br>Work: ${senderWorkPhone}`;
   if (senderEmail) sig += `<br>Email: <a href="mailto:${senderEmail}">${senderEmail}</a>`;
   sig += `<br>Website: <a href="https://www.fuserecruitment.com">www.fuserecruitment.com</a></p>`;
 
@@ -5773,6 +5924,7 @@ function renderReviewPreviewContent(branch) {
       <div><div class="rsd-label">Sender Title</div><div class="rsd-value">${senderTitle || "—"}</div></div>
       <div><div class="rsd-label">Sender Email</div><div class="rsd-value">${senderEmail || "—"}</div></div>
       <div><div class="rsd-label">Sender Mobile</div><div class="rsd-value">${senderPhone || "—"}</div></div>
+      ${state.workPhoneSupported || senderWorkPhone ? `<div><div class="rsd-label">Sender Work</div><div class="rsd-value">${senderWorkPhone || "—"}</div></div>` : ""}
     </div>
 
     <div class="preview-from-subject" id="revSubject-${branchId}" style="margin-top:14px;">
@@ -6189,6 +6341,7 @@ function renderPreviewInto(container, branchId) {
   const senderTitle = document.getElementById(`branchSenderTitle-${branchId}`)?.value || branch.senderTitle;
   const senderEmail = document.getElementById(`branchSenderEmail-${branchId}`)?.value || branch.senderEmail;
   const senderPhone = document.getElementById(`branchSenderPhone-${branchId}`)?.value || branch.senderPhone;
+  const senderWorkPhone = document.getElementById(`branchSenderWork-${branchId}`)?.value || branch.senderWorkPhone || "";
   const subjectLine = document.getElementById(`branchSubject-${branchId}`)?.value || branch.subjectLine;
   const intro = document.getElementById(`branchIntro-${branchId}`)?.value || branch.intro || "Hi %FIRSTNAME%,";
   const outro = document.getElementById(`branchOutro-${branchId}`)?.value || branch.outro || "";
@@ -6217,6 +6370,7 @@ function renderPreviewInto(container, branchId) {
 
   let sig = `<p><strong>${sender || ""}</strong><br>${senderTitle || ""}<br><strong>Fuse Recruitment</strong>`;
   if (senderPhone) sig += `<br>Mobile: ${senderPhone}`;
+  if (senderWorkPhone) sig += `<br>Work: ${senderWorkPhone}`;
   if (senderEmail) sig += `<br>Email: <a href="mailto:${senderEmail}">${senderEmail}</a>`;
   sig += `<br>Website: <a href="https://www.fuserecruitment.com">www.fuserecruitment.com</a></p>`;
 
@@ -6233,8 +6387,7 @@ function renderPreviewInto(container, branchId) {
     <div class="preview-panel">
       <div class="preview-from-subject">
         <div class="pfs-from">
-          <strong>${sender || ""}</strong>${senderTitle ? ` — ${senderTitle}` : ""}<br>
-          <span style="font-size:12px;color:var(--ink-soft);">${senderEmail ? `Email: ${senderEmail}` : ""}${senderEmail && senderPhone ? " · " : ""}${senderPhone ? `Mobile: ${senderPhone}` : ""}</span>
+          ${senderCopyBlockHtml(branchId, { email: senderEmail, name: sender, position: senderTitle, mobile: senderPhone, workPhone: senderWorkPhone })}
         </div>
         <div class="preview-copy-row" style="margin-bottom:0;align-items:center;">
           <div class="pfs-subject" id="previewSubject-${branchId}" style="flex:1;">${subjectLine || "(No subject line)"}</div>
