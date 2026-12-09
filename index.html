@@ -1932,9 +1932,81 @@ function renderCandidatePoolView() {
       <div class="branch-header-sub">Start here: upload the latest Top Talent export from Bullhorn, then build campaigns from it. ${inPool ? `${inPool} candidates are currently in the pool.` : ""}</div>
     </div>
     <div class="card">${body}</div>
+    ${usedPanelHtml()}
     <div class="card">${mappingPanelHtml()}</div>
     <div class="card">${backfillPanelHtml()}</div>`;
   return wrap;
+}
+
+/* =========================================================
+   USED BUT STILL IN THE POOL - anyone already sent in a campaign should be
+   "Used in Top Talent" in Bullhorn, not Priority/Queued. The status lives in
+   Bullhorn (the planner only reads it from the export), so this lists who needs
+   changing and gives a file to do it in one go.
+   ========================================================= */
+const USED_STATUS = "Used in Top Talent";
+
+function usedStillInPool() {
+  return (state.allCandidates || []).filter(c => c.poolStatus && c.inLatestExport !== false && c.lastUsedDate && /^(priority|queued)/i.test(c.poolStatus))
+    .sort((a, z) => String(z.lastUsedDate).localeCompare(String(a.lastUsedDate)) || String(a.id).localeCompare(String(z.id)));
+}
+
+function usedPanelHtml() {
+  const list = usedStillInPool();
+  if (!list.length) return "";
+  const pri = list.filter(c => /^priority/i.test(c.poolStatus)).length;
+  const rows = list.slice(0, 8).map(c => `<tr><td>${escapeHtml(c.id)}</td><td>${escapeHtml(c.title || "—")}</td><td>${escapeHtml(c.poolStatus)}</td>
+    <td>${fmtDateOnly(c.lastUsedDate)}</td><td>${escapeHtml(c.lastUsedCampaign || "—")}</td></tr>`).join("");
+  return `<div class="card">
+    <div class="section-title"><span class="bar"></span>Already used — still Priority / Queued in Bullhorn</div>
+    <div class="pool-note">Anyone who has gone out in a sent campaign should be set to <b>${USED_STATUS}</b> in Bullhorn. The planner can't change Bullhorn, so download the list below and update them there. Once you've done that and uploaded the next export, they'll drop off this list.</div>
+    <div class="pool-stats">
+      <div class="pool-stat"><b>${list.length}</b><span>to change to ${USED_STATUS}</span></div>
+      <div class="pool-stat"><b>${pri}</b><span>currently Priority</span></div>
+      <div class="pool-stat"><b>${list.length - pri}</b><span>currently Queued</span></div>
+    </div>
+    <div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:10px;">
+      <button class="btn btn-primary btn-sm" onclick="downloadUsedUpdateFile()" title="Two columns: id and customText10 (the status), ready for a Bullhorn bulk update">Download update file (id + status)</button>
+      <button class="btn btn-ghost btn-sm" onclick="downloadUsedDetailsFile()">Download list with details</button>
+      <button class="btn btn-ghost btn-sm" onclick="copyUsedIds(this)">Copy IDs</button>
+    </div>
+    <div class="metrics-table-wrap">
+      <table class="metrics-table"><thead><tr><th>Bullhorn ID</th><th>Title</th><th>Status now</th><th>Last used</th><th>Campaign</th></tr></thead><tbody>${rows}</tbody></table>
+    </div>
+    <div class="pool-note">Showing the 8 most recently used of ${list.length}.</div>
+  </div>`;
+}
+
+function downloadCsv(fileName, rows) {
+  const cell = v => `"${String(v == null ? "" : v).replace(/"/g, '""')}"`;
+  const text = "﻿" + rows.map(r => r.map(cell).join(",")).join("\r\n") + "\r\n";
+  const url = URL.createObjectURL(new Blob([text], { type: "text/csv;charset=utf-8" }));
+  const a = document.createElement("a");
+  a.href = url; a.download = fileName;
+  document.body.appendChild(a); a.click(); a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 2000);
+}
+
+function downloadUsedUpdateFile() {
+  const list = usedStillInPool();
+  downloadCsv("top-talent-set-to-used.csv", [["id", "customText10"], ...list.map(c => [c.id, USED_STATUS])]);
+  toast(`Downloaded ${list.length} candidates to set to ${USED_STATUS}`, "success");
+}
+
+function downloadUsedDetailsFile() {
+  const list = usedStillInPool();
+  downloadCsv("top-talent-used-details.csv", [["id", "title", "status now", "owner", "state", "last used", "campaign"],
+    ...list.map(c => [c.id, c.title, c.poolStatus, c.owner, c.state, (c.lastUsedDate || "").slice(0, 10), c.lastUsedCampaign])]);
+}
+
+async function copyUsedIds(btn) {
+  const ids = usedStillInPool().map(c => c.id);
+  try {
+    await navigator.clipboard.writeText(ids.join("\n"));
+    if (btn) { const o = btn.textContent; btn.textContent = `Copied ${ids.length}`; setTimeout(() => { btn.textContent = o; }, 1500); }
+  } catch (err) {
+    toast("Copy failed — use the download instead", "error");
+  }
 }
 
 function poolResultText(r) {
