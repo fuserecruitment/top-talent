@@ -1835,10 +1835,12 @@ function buildPoolPlan(rows, overwrite) {
     const k = known.get(r.candidateId);
     if (!k) { isNew++; send.push({ ...r, mode: "upsert", writeContent: true }); continue; }
     existing++;
-    const same = (k.poolStatus || "") === r.poolStatus && (k.promptDate || "").slice(0, 10) === r.promptDate
+    // Used is set in the planner; Bullhorn still says Priority/Queued, so keep Used.
+    const status = (isUsedStatus(k.poolStatus) && /^(priority|queued)/i.test(r.poolStatus)) ? k.poolStatus : r.poolStatus;
+    const same = (k.poolStatus || "") === status && (k.promptDate || "").slice(0, 10) === r.promptDate
       && (k.owner || "") === r.owner && (k.state || "") === r.state && k.inLatestExport === true;
     if (same && !overwrite) { unchanged++; continue; }
-    send.push({ ...r, mode: "upsert", writeContent: !!overwrite });
+    send.push({ ...r, poolStatus: status, mode: "upsert", writeContent: !!overwrite });
   }
   const dropped = state.allCandidates.filter(c => c.poolStatus && c.inLatestExport !== false && !inFile.has(String(c.id)));
   dropped.forEach(c => send.push({ mode: "markMissing", candidateId: String(c.id) }));
@@ -1874,7 +1876,7 @@ async function showCandidatePool() {
 function renderCandidatePoolView() {
   const wrap = document.createElement("div");
   const p = state.poolImport;
-  const inPool = state.allCandidates.filter(c => c.poolStatus).length;
+  const inPool = state.allCandidates.filter(inActivePool).length;
 
   let body = "";
   if (!p) {
@@ -1939,16 +1941,49 @@ function renderCandidatePoolView() {
 }
 
 /* =========================================================
-   USED BUT STILL IN THE POOL - anyone already sent in a campaign should be
-   "Used in Top Talent" in Bullhorn, not Priority/Queued. The status lives in
-   Bullhorn (the planner only reads it from the export), so this lists who needs
-   changing and gives a file to do it in one go.
+   USED STATUS - anyone who has gone out in a sent campaign is "Used in Top
+   Talent" in the planner (SharePoint). Bullhorn isn't touched: its export keeps
+   saying Priority/Queued, so an upload never puts a Used person back (see
+   buildPoolPlan), and they're left out of suggestions and the pool count.
    ========================================================= */
 const USED_STATUS = "Used in Top Talent";
+const isUsedStatus = s => /^used/i.test(s || "");
+// In the pool and still available to use: not Used, and in the latest export.
+const inActivePool = c => !!c.poolStatus && c.inLatestExport !== false && !isUsedStatus(c.poolStatus);
 
+// Priority/Queued people who already have a last-used date, i.e. should be Used.
 function usedStillInPool() {
   return (state.allCandidates || []).filter(c => c.poolStatus && c.inLatestExport !== false && c.lastUsedDate && /^(priority|queued)/i.test(c.poolStatus))
     .sort((a, z) => String(z.lastUsedDate).localeCompare(String(a.lastUsedDate)) || String(a.id).localeCompare(String(z.id)));
+}
+
+// Changes only the status: every other pool field is sent back as it already is.
+function usedStatusRow(c) {
+  return { mode: "upsert", writeContent: false, candidateId: String(c.id), name: c.title || "", currentTitle: c.title || "", poolStatus: USED_STATUS,
+    promptDate: (c.promptDate || "").slice(0, 10), owner: c.owner || "", state: c.state || "", city: c.city || "", sectors: c.sectors || "", categories: c.categories || "" };
+}
+
+// Sends rows to importCandidates in batches (each retried once). Returns how many were saved and which failed.
+async function sendCandidateRows(rows, importId, onProgress) {
+  const batches = [];
+  for (let i = 0; i < rows.length; i += POOL_BATCH_SIZE) batches.push(rows.slice(i, i + POOL_BATCH_SIZE));
+  let sent = 0, done = 0, next = 0;
+  const failed = [];
+  const worker = async () => {
+    while (next < batches.length) {
+      const batch = batches[next++];
+      let ok = false;
+      for (let attempt = 0; attempt < 2 && !ok; attempt++) {
+        try { await callFlow(FLOW_URLS.importCandidates, { importId, candidates: batch }); ok = true; }
+        catch (err) { console.warn("Candidate batch failed:", err.message); }
+      }
+      if (ok) sent += batch.length; else failed.push(...batch);
+      done += batch.length;
+      if (onProgress) onProgress(done, rows.length);
+    }
+  };
+  await Promise.all(Array.from({ length: Math.min(POOL_BATCH_CONCURRENCY, batches.length) }, worker));
+  return { sent, failed };
 }
 
 function usedPanelHtml() {
@@ -1958,55 +1993,32 @@ function usedPanelHtml() {
   const rows = list.slice(0, 8).map(c => `<tr><td>${escapeHtml(c.id)}</td><td>${escapeHtml(c.title || "—")}</td><td>${escapeHtml(c.poolStatus)}</td>
     <td>${fmtDateOnly(c.lastUsedDate)}</td><td>${escapeHtml(c.lastUsedCampaign || "—")}</td></tr>`).join("");
   return `<div class="card">
-    <div class="section-title"><span class="bar"></span>Already used — still Priority / Queued in Bullhorn</div>
-    <div class="pool-note">Anyone who has gone out in a sent campaign should be set to <b>${USED_STATUS}</b> in Bullhorn. The planner can't change Bullhorn, so download the list below and update them there. Once you've done that and uploaded the next export, they'll drop off this list.</div>
+    <div class="section-title"><span class="bar"></span>Already used — still Priority / Queued</div>
+    <div class="pool-note">These people have gone out in a sent campaign, so they should be <b>${USED_STATUS}</b>. This only changes the planner's own copy (SharePoint) — nothing is changed in Bullhorn.</div>
     <div class="pool-stats">
-      <div class="pool-stat"><b>${list.length}</b><span>to change to ${USED_STATUS}</span></div>
+      <div class="pool-stat"><b>${list.length}</b><span>to set to ${USED_STATUS}</span></div>
       <div class="pool-stat"><b>${pri}</b><span>currently Priority</span></div>
       <div class="pool-stat"><b>${list.length - pri}</b><span>currently Queued</span></div>
     </div>
-    <div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:10px;">
-      <button class="btn btn-primary btn-sm" onclick="downloadUsedUpdateFile()" title="Two columns: id and customText10 (the status), ready for a Bullhorn bulk update">Download update file (id + status)</button>
-      <button class="btn btn-ghost btn-sm" onclick="downloadUsedDetailsFile()">Download list with details</button>
-      <button class="btn btn-ghost btn-sm" onclick="copyUsedIds(this)">Copy IDs</button>
-    </div>
-    <div class="metrics-table-wrap">
+    <button class="btn btn-primary btn-sm" id="usedSetBtn" onclick="setUsedStatuses()">Set ${list.length} to ${USED_STATUS}</button>
+    <div class="pool-note" id="usedSetProgress"></div>
+    <div class="metrics-table-wrap" style="margin-top:10px;">
       <table class="metrics-table"><thead><tr><th>Bullhorn ID</th><th>Title</th><th>Status now</th><th>Last used</th><th>Campaign</th></tr></thead><tbody>${rows}</tbody></table>
     </div>
     <div class="pool-note">Showing the 8 most recently used of ${list.length}.</div>
   </div>`;
 }
 
-function downloadCsv(fileName, rows) {
-  const cell = v => `"${String(v == null ? "" : v).replace(/"/g, '""')}"`;
-  const text = "﻿" + rows.map(r => r.map(cell).join(",")).join("\r\n") + "\r\n";
-  const url = URL.createObjectURL(new Blob([text], { type: "text/csv;charset=utf-8" }));
-  const a = document.createElement("a");
-  a.href = url; a.download = fileName;
-  document.body.appendChild(a); a.click(); a.remove();
-  setTimeout(() => URL.revokeObjectURL(url), 2000);
-}
-
-function downloadUsedUpdateFile() {
+async function setUsedStatuses() {
   const list = usedStillInPool();
-  downloadCsv("top-talent-set-to-used.csv", [["id", "customText10"], ...list.map(c => [c.id, USED_STATUS])]);
-  toast(`Downloaded ${list.length} candidates to set to ${USED_STATUS}`, "success");
-}
-
-function downloadUsedDetailsFile() {
-  const list = usedStillInPool();
-  downloadCsv("top-talent-used-details.csv", [["id", "title", "status now", "owner", "state", "last used", "campaign"],
-    ...list.map(c => [c.id, c.title, c.poolStatus, c.owner, c.state, (c.lastUsedDate || "").slice(0, 10), c.lastUsedCampaign])]);
-}
-
-async function copyUsedIds(btn) {
-  const ids = usedStillInPool().map(c => c.id);
-  try {
-    await navigator.clipboard.writeText(ids.join("\n"));
-    if (btn) { const o = btn.textContent; btn.textContent = `Copied ${ids.length}`; setTimeout(() => { btn.textContent = o; }, 1500); }
-  } catch (err) {
-    toast("Copy failed — use the download instead", "error");
-  }
+  if (!list.length) return;
+  const btn = document.getElementById("usedSetBtn"), label = document.getElementById("usedSetProgress");
+  if (btn) btn.disabled = true;
+  const { sent, failed } = await sendCandidateRows(list.map(usedStatusRow), "used-" + new Date().toISOString(),
+    (done, total) => { if (label) label.textContent = `Updating… ${done} of ${total}`; });
+  await loadAllCandidates();
+  toast(failed.length ? `Set ${sent} to ${USED_STATUS}; ${failed.length} failed — click again to retry` : `Set ${sent} to ${USED_STATUS}`, failed.length ? "error" : "success");
+  if (state.currentView === "candidatePool") renderWorkspace();
 }
 
 function poolResultText(r) {
@@ -3618,9 +3630,11 @@ async function stampCampaignLastUsed() {
     }
     const stored = new Map(state.allCandidates.map(x => [String(x.id), x]));
     const rows = [];
+    const toUsed = [];
     found.forEach((st, id) => {
       const s = stored.get(id);
       if (!s) return;
+      if (s.poolStatus && !isUsedStatus(s.poolStatus) && /^(priority|queued)/i.test(s.poolStatus)) toUsed.push(usedStatusRow(s));
       const prev = (s.lastUsedDate || "").slice(0, 10);
       if (prev > date) return; // already used in a later campaign
       if (prev === date && (s.lastUsedCampaign || "") === name && (s.industry || "") === industry && !(st && !s.state)) return;
@@ -3637,11 +3651,14 @@ async function stampCampaignLastUsed() {
       }
       if (!ok) failed += batch.length;
     }
-    if (rows.length) await loadAllCandidates();
+    let usedFailed = 0;
+    if (toUsed.length) usedFailed = (await sendCandidateRows(toUsed, "sent-used-" + name)).failed.length;
+    if (rows.length || toUsed.length) await loadAllCandidates();
+    if (usedFailed) toast(`${usedFailed} candidate${usedFailed === 1 ? "" : "s"} couldn't be set to ${USED_STATUS} — the Candidate Pool page will offer to fix them.`, "error");
     if (failed || unread) {
       toast(`Candidates' last-used dates updated, but ${failed ? failed + " couldn't be saved" : ""}${failed && unread ? " and " : ""}${unread ? unread + " email" + (unread === 1 ? "" : "s") + " couldn't be read" : ""}. ${fallback}`, "error");
     } else {
-      toast(rows.length ? `Candidates' last-used dates updated (${rows.length})` : "Candidates' last-used dates were already up to date", "success");
+      toast(rows.length || toUsed.length ? `Candidates updated: last-used dates (${rows.length}), set to ${USED_STATUS} (${toUsed.length})` : "Candidates' last-used dates were already up to date", "success");
     }
   } catch (err) {
     console.warn("Couldn't update candidates' last-used dates:", err.message);
@@ -5838,7 +5855,7 @@ async function createAndLinkCandidate(branchId) {
    Rules: pool members only; state = the email's state (candidates with no known
    state are listed after); industry = the campaign's; category = the email's FY27
    focus (Week 1 / Week 2 in its notes); not already in this email or elsewhere in
-   the campaign; not used in the last 12 weeks (switchable). Order: Priority
+   the campaign; nobody already used (their status is Used). Order: Priority
    first, then closer sector matches, then newest prompt date.
    ========================================================= */
 const SUGGEST_PAGE = 10;
@@ -5928,13 +5945,12 @@ function computeSuggestions(branch, opts) {
   const focus = focusPair ? focusPair[(opts.week || 1) - 1] : null;
   const spec = focus ? focusSpec(focus) : null;
   const segmentRes = SEGMENT_SECTORS.filter(([n]) => n.test(target.segment)).map(([, s]) => s);
-  const pool = state.allCandidates.filter(c => c.poolStatus && c.inLatestExport !== false);
+  const pool = state.allCandidates.filter(inActivePool);
   const known = new Set(pool.map(c => resolveCandidateProfile(c).industry).filter(Boolean));
   const useIndustry = !!campaignIndustry && known.has(campaignIndustry);
   const inBranch = new Set((branch.candidates || []).map(c => String(c.candidateId)));
   const used = campaignUsedMap(branch.branchId);
-  const cutoff = Date.now() - RECENT_USE_WEEKS * 7 * 864e5;
-  const stats = { pool: pool.length, noBlurb: 0, recent: 0, noCategory: 0, inCampaign: 0 };
+  const stats = { pool: pool.length, noBlurb: 0, used: 0, noCategory: 0, inCampaign: 0 };
   const rows = [];
   for (const c of pool) {
     const id = String(c.id);
@@ -5950,11 +5966,9 @@ function computeSuggestions(branch, opts) {
     if (spec && spec.excludeSector && spec.excludeSector.test(c.sectors || "")) continue;
     if (!c.title || !c.blurb) { stats.noBlurb++; continue; }
     if (used.has(id)) { stats.inCampaign++; continue; }
-    const usedMs = c.lastUsedDate ? new Date(c.lastUsedDate).getTime() : 0;
-    const isRecent = usedMs >= cutoff && usedMs > 0;
-    if (isRecent && !opts.showRecent) { stats.recent++; continue; }
+    if (c.lastUsedDate) { stats.used++; continue; } // already sent in a campaign (should be Used; this catches a status that hasn't caught up)
     const sectorHit = [...(spec ? spec.sectors : []), ...segmentRes].some(r => r.test(c.sectors || ""));
-    rows.push({ c, prof, cats, sectorHit, isRecent, stateUnknown: !target.any && !prof.state, priority: /^priority/i.test(c.poolStatus) });
+    rows.push({ c, prof, cats, sectorHit, stateUnknown: !target.any && !prof.state, priority: /^priority/i.test(c.poolStatus) });
   }
   rows.sort((a, z) => (a.stateUnknown - z.stateUnknown) || (z.priority - a.priority) || (z.sectorHit - a.sectorHit)
     || String(z.c.promptDate || "").localeCompare(String(a.c.promptDate || "")) || String(a.c.id).localeCompare(String(z.c.id)));
@@ -5983,7 +5997,7 @@ async function fetchSiblingCandidates() {
 
 async function toggleSuggestions(branchId) {
   if (!state.suggest || state.suggest.branchId !== branchId) {
-    state.suggest = { branchId, open: false, week: 0, showRecent: false, limit: SUGGEST_PAGE };
+    state.suggest = { branchId, open: false, week: 0, limit: SUGGEST_PAGE };
   }
   const s = state.suggest;
   s.open = !s.open;
@@ -6046,7 +6060,7 @@ function renderSuggestions() {
 
   const st = r.stats;
   const hidden = [];
-  if (st.recent) hidden.push(`${st.recent} used in the last ${RECENT_USE_WEEKS} weeks`);
+  if (st.used) hidden.push(`${st.used} already used`);
   if (st.inCampaign) hidden.push(`${st.inCampaign} already in this campaign`);
   if (st.noCategory) hidden.push(`${st.noCategory} with no category`);
   if (st.noBlurb) hidden.push(`${st.noBlurb} with no dot points yet`);
@@ -6061,8 +6075,7 @@ function renderSuggestions() {
         <div class="sg-title"><b>${escapeHtml(c.title)}</b>
           ${x.priority ? `<span class="sg-pri">Priority</span>` : ""}
           ${x.sectorHit ? `<span class="sg-tag">sector match</span>` : ""}
-          ${x.stateUnknown ? `<span class="sg-tag warn">state unknown</span>` : ""}
-          ${x.isRecent ? `<span class="sg-tag warn">used recently</span>` : ""}</div>
+          ${x.stateUnknown ? `<span class="sg-tag warn">state unknown</span>` : ""}</div>
         <div class="sg-meta">${meta}</div>
         <div class="sg-blurb">${escapeHtml(blurbPreview(c.blurb))}</div>
       </div>
@@ -6075,7 +6088,6 @@ function renderSuggestions() {
       <button type="button" class="btn btn-ghost btn-sm" onclick="toggleSuggestions('${branch.branchId}')">Close</button></div>
     <div class="sg-chips">${chips}</div>
     ${fp ? `<div class="sg-weeks">${weekBtn(1)} ${weekBtn(2)}</div>` : ""}
-    <label class="sg-recent"><input type="checkbox" ${s.showRecent ? "checked" : ""} onchange="setSuggestOption('showRecent', this.checked)"> Include people used in the last ${RECENT_USE_WEEKS} weeks</label>
     ${notes.map(n => `<div class="sg-note">${n}</div>`).join("")}
     <div class="sg-count"><b>${r.rows.length}</b> suggestion${r.rows.length === 1 ? "" : "s"}${hidden.length ? ` <span>· not shown: ${hidden.join(", ")}</span>` : ""}</div>
     ${rowHtml || `<div class="sg-note">Nobody in the pool matches this email right now.</div>`}
