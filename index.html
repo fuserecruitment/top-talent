@@ -352,6 +352,22 @@
   .branch-nav-item .bn-name{padding-right:22px;}
   .branch-nav-item .open-badge{position:absolute;right:8px;top:9px;margin-left:0;}
   .open-badge{display:inline-flex;align-items:center;justify-content:center;min-width:16px;height:16px;padding:0 5px;margin-left:8px;border-radius:8px;background:#f5a623;color:#fff;font-size:10px;font-weight:700;line-height:1;vertical-align:middle;}
+  .sg-panel{margin-top:12px;background:var(--paper);}
+  .sg-head{display:flex;justify-content:space-between;align-items:center;margin-bottom:6px;}
+  .sg-chips{font-size:12px;color:var(--ink-soft);margin-bottom:8px;}
+  .sg-weeks{display:flex;gap:8px;flex-wrap:wrap;margin-bottom:8px;}
+  .sg-recent{display:flex;align-items:center;gap:6px;font-size:12.5px;margin:4px 0;text-transform:none;letter-spacing:0;}
+  .sg-note{font-size:12px;color:var(--ink-soft);margin:4px 0;}
+  .sg-count{font-size:12.5px;margin:8px 0;}
+  .sg-count span{color:var(--ink-soft);}
+  .sg-row{display:flex;gap:12px;align-items:flex-start;justify-content:space-between;padding:10px 0;border-top:1px solid var(--line);}
+  .sg-main{min-width:0;flex:1;}
+  .sg-title{font-size:13.5px;}
+  .sg-meta{font-size:11.5px;color:var(--ink-soft);margin-top:2px;}
+  .sg-blurb{font-size:12px;color:var(--ink-soft);margin-top:3px;overflow:hidden;text-overflow:ellipsis;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;}
+  .sg-pri{display:inline-block;margin-left:6px;padding:1px 7px;border-radius:9px;background:#f5a623;color:#fff;font-size:10.5px;font-weight:700;}
+  .sg-tag{display:inline-block;margin-left:6px;padding:1px 7px;border-radius:9px;background:#e3f3fb;color:#007bb0;font-size:10.5px;font-weight:600;}
+  .sg-tag.warn{background:#fdf0d8;color:#a8650a;}
   .open-total{font-size:11px;font-weight:600;color:#c77d0a;margin-left:6px;text-transform:none;letter-spacing:0;}
   .sidebar-branches-head .open-total{color:#f5a623;}
   .branch-nav-delete-btn{
@@ -2476,6 +2492,7 @@ async function loadCampaign(campaignId) {
 
     state.campaign = data.campaign;
     state.openCounts = {};
+    state.suggest = null; state.siblingFetch = null;
     state.industry = (data.campaign.Industry && data.campaign.Industry.Value) || null;
 
     try {
@@ -4208,11 +4225,13 @@ function renderComposeTab(branch, isDenied) {
       ${isDenied ? "" : `
       <button class="btn btn-ghost btn-sm" onclick="showNewCandidateForm('${branch.branchId}')">+ Add Candidate</button>
       <button class="btn btn-ghost btn-sm" onclick="showBulkPasteModal('${branch.branchId}')" style="margin-left:8px;">📋 Paste Shortlist</button>
+      <button class="btn btn-ghost btn-sm" onclick="toggleSuggestions('${branch.branchId}')" style="margin-left:8px;">💡 Suggest candidates</button>
+      <div id="suggestPanel-${branch.branchId}"></div>
       <div id="newCandForm-${branch.branchId}"></div>
       `}
     </div>
   `;
-  setTimeout(() => renderCandidates(branch, isDenied), 0);
+  setTimeout(() => { renderCandidates(branch, isDenied); if (state.suggest && state.suggest.open && state.suggest.branchId === branch.branchId) renderSuggestions(); }, 0);
   return container;
 }
 
@@ -5737,6 +5756,282 @@ async function createAndLinkCandidate(branchId) {
     createCandidateInFlight = false;
     const btnAgain = document.getElementById(`createCandBtn-${branchId}`);
     if (btnAgain) { btnAgain.disabled = false; btnAgain.textContent = "Save & Link"; }
+  }
+}
+
+/* =========================================================
+   CANDIDATE SUGGESTIONS - for an email, lists pool candidates that fit it so
+   they can be added with one click. Runs in the browser on the candidate list
+   that's already loaded (no extra flow).
+   Rules: pool members only; state = the email's state (candidates with no known
+   state are listed after); industry = the campaign's; category = the email's FY27
+   focus (Week 1 / Week 2 in its notes); not already in this email or elsewhere in
+   the campaign; not used in the last 12 weeks (switchable). Order: Priority
+   first, then closer sector matches, then newest prompt date.
+   ========================================================= */
+const SUGGEST_PAGE = 10;
+const BH = {
+  manu: ["Manufacturing & Operations"], trades: ["Trades & Labour"], sc: ["Supply Chain & Logistics"],
+  eng: ["Engineering & Technical"], sci: ["Scientific"], cs: ["Call Centre & Customer Service"],
+  tech: ["Technology & Transformation"],
+  corp: ["Administration & Business Support", "Accounting & Finance", "Human Resources & Recruitment", "Marketing & Communications"],
+  ins: ["Insurance"], fin: ["Financial Services"]
+};
+
+// The words used in the FY27 planning sheet -> Bullhorn categories, plus an optional
+// sector keyword that ranks closer matches first (sectors are only filled in for some candidates).
+const FOCUS_TERMS = {
+  "manufacturing / production": { cats: BH.manu }, "supply chain & logistics": { cats: BH.sc },
+  "engineering & technical": { cats: BH.eng }, "engineering": { cats: BH.eng }, "technical": { cats: BH.eng },
+  "trades": { cats: BH.trades }, "scientific": { cats: BH.sci },
+  "cs": { cats: BH.cs }, "tech": { cats: BH.tech }, "corporate services": { cats: BH.corp },
+  "broking": { cats: BH.ins, sector: /broking/i }, "claims": { cats: BH.ins, sector: /claims/i },
+  "all insurance": { cats: BH.ins }, "insurance": { cats: BH.ins },
+  "insurance building": { cats: BH.ins, sector: /building|restoration/i },
+  "workers comp": { cats: BH.ins, sector: /workers/i },
+  "superannuation": { cats: BH.fin, sector: /superannuation/i },
+  "mortgage brokers": { cats: BH.fin, sector: /mortgage/i },
+  "financial planners": { cats: BH.fin, sector: /financial planning|wealth/i },
+  "electrical & trades": { cats: BH.trades, sector: /electrical/i },
+  "plumbing & trades": { cats: BH.trades, sector: /plumbing/i },
+  "building & construction": { cats: BH.trades, sector: /construction/i }
+};
+
+// Segment names in email titles -> sector keywords (ranking boost only).
+const SEGMENT_SECTORS = [
+  [/FMCG/i, /FMCG/i], [/Industrial & Heavy/i, /Industrial & Heavy/i], [/Health & Life/i, /Health & Life/i],
+  [/Logistics & Supply Chain/i, /Logistics|Supply Chain/i], [/Renewables/i, /Renewable/i], [/Waste/i, /Waste/i],
+  [/Transport/i, /Transport/i], [/Water/i, /Water/i], [/Power/i, /Power|Energy/i]
+];
+
+// "QLD - FMCG - HR/Exec/GM" -> state QLD, segment "FMCG - HR/Exec/GM". SYD = NSW; ALL / unknown = any state.
+function parseBranchTarget(name) {
+  const parts = (name || "").split(/\s+-\s+/).map(s => s.trim()).filter(Boolean);
+  const tokens = (parts[0] || "").toUpperCase().split(/\s*[&,]\s*/).map(t => (t === "SYD" ? "NSW" : t));
+  const states = tokens.filter(t => MAP_STATES.includes(t) && t !== "ALL");
+  return { states, any: states.length === 0, segment: parts.slice(1).join(" - ") };
+}
+
+// "FY27 candidate focus — Week 1: X | Week 2: Y (extra)" -> [week1, week2], each { text, extra } or null.
+function parseFocus(notes) {
+  const m = /Week 1:\s*(.*?)\s*\|\s*Week 2:\s*(.*)$/m.exec(notes || "");
+  if (!m) return null;
+  const clean = s => {
+    const extra = /\(([^)]*)\)/.exec(s);
+    const text = s.replace(/\([^)]*\)/g, "").trim();
+    return (!text || text === "—" || text === "-") ? null : { text, extra: extra ? extra[1] : "" };
+  };
+  return [clean(m[1]), clean(m[2])];
+}
+
+function focusSpec(f) {
+  const cats = new Set(), sectors = [], unknown = [];
+  f.text.split("+").map(t => t.trim()).filter(Boolean).forEach(t => {
+    const spec = FOCUS_TERMS[t.toLowerCase()];
+    if (!spec) { unknown.push(t); return; }
+    spec.cats.forEach(c => cats.add(c));
+    if (spec.sector) sectors.push(spec.sector);
+  });
+  const not = /not\s+(\w+)/i.exec(f.extra || "");
+  return { cats, sectors, unknown, excludeSector: not ? new RegExp(not[1], "i") : null };
+}
+
+// Who is already used in the OTHER emails of this campaign: loaded emails live, the rest from a
+// background read (see fetchSiblingCandidates). Returns Map(candidateId -> email name).
+function campaignUsedMap(exceptBranchId) {
+  const used = new Map();
+  const fetched = (state.siblingFetch && state.siblingFetch.ids) || {};
+  state.branches.forEach(b => {
+    if (b.branchId === exceptBranchId) return;
+    const ids = Array.isArray(b.candidates) ? b.candidates.map(c => c.candidateId) : (fetched[b.branchId] || []);
+    ids.forEach(id => { if (!used.has(String(id))) used.set(String(id), b.name || b.branchId); });
+  });
+  return used;
+}
+
+function computeSuggestions(branch, opts) {
+  const campaignIndustry = state.industry || "";
+  const target = parseBranchTarget(branch.name);
+  const focusPair = parseFocus(branch.notes);
+  const focus = focusPair ? focusPair[(opts.week || 1) - 1] : null;
+  const spec = focus ? focusSpec(focus) : null;
+  const segmentRes = SEGMENT_SECTORS.filter(([n]) => n.test(target.segment)).map(([, s]) => s);
+  const pool = state.allCandidates.filter(c => c.poolStatus && c.inLatestExport !== false);
+  const known = new Set(pool.map(c => resolveCandidateProfile(c).industry).filter(Boolean));
+  const useIndustry = !!campaignIndustry && known.has(campaignIndustry);
+  const inBranch = new Set((branch.candidates || []).map(c => String(c.candidateId)));
+  const used = campaignUsedMap(branch.branchId);
+  const cutoff = Date.now() - RECENT_USE_WEEKS * 7 * 864e5;
+  const stats = { pool: pool.length, noBlurb: 0, recent: 0, noCategory: 0, inCampaign: 0 };
+  const rows = [];
+  for (const c of pool) {
+    const id = String(c.id);
+    if (inBranch.has(id)) continue;
+    const prof = resolveCandidateProfile(c);
+    if (useIndustry && prof.industry && prof.industry !== campaignIndustry) continue;
+    if (!target.any && prof.state && !target.states.includes(prof.state)) continue;
+    const cats = splitCategories(c.categories);
+    if (spec && spec.cats.size) {
+      if (!cats.length) { stats.noCategory++; continue; }
+      if (!cats.some(x => spec.cats.has(x))) continue;
+    }
+    if (spec && spec.excludeSector && spec.excludeSector.test(c.sectors || "")) continue;
+    if (!c.title || !c.blurb) { stats.noBlurb++; continue; }
+    if (used.has(id)) { stats.inCampaign++; continue; }
+    const usedMs = c.lastUsedDate ? new Date(c.lastUsedDate).getTime() : 0;
+    const isRecent = usedMs >= cutoff && usedMs > 0;
+    if (isRecent && !opts.showRecent) { stats.recent++; continue; }
+    const sectorHit = [...(spec ? spec.sectors : []), ...segmentRes].some(r => r.test(c.sectors || ""));
+    rows.push({ c, prof, cats, sectorHit, isRecent, stateUnknown: !target.any && !prof.state, priority: /^priority/i.test(c.poolStatus) });
+  }
+  rows.sort((a, z) => (a.stateUnknown - z.stateUnknown) || (z.priority - a.priority) || (z.sectorHit - a.sectorHit)
+    || String(z.c.promptDate || "").localeCompare(String(a.c.promptDate || "")) || String(a.c.id).localeCompare(String(z.c.id)));
+  return { rows, stats, target, spec, focus, focusPair, useIndustry, campaignIndustry };
+}
+
+// Reads the other emails' candidates in the background (3 at a time), once per campaign,
+// so people already used elsewhere in the campaign can be left out.
+async function fetchSiblingCandidates() {
+  const key = state.campaign && state.campaign.Title;
+  if (!key || (state.siblingFetch && state.siblingFetch.key === key)) return;
+  const run = state.siblingFetch = { key, ids: {}, loading: true, failed: 0 };
+  const pending = state.branches.filter(b => !Array.isArray(b.candidates));
+  for (let i = 0; i < pending.length; i += 3) {
+    if (state.siblingFetch !== run) return;
+    await Promise.all(pending.slice(i, i + 3).map(async b => {
+      try {
+        const data = await callFlow(FLOW_URLS.getBranchCandidates, { branchId: b.branchId }, 30000);
+        run.ids[b.branchId] = (data.candidates || []).map(c => String(c.Title));
+      } catch (e) { run.failed++; }
+    }));
+    if (state.siblingFetch === run) renderSuggestions();
+  }
+  if (state.siblingFetch === run) { run.loading = false; renderSuggestions(); }
+}
+
+async function toggleSuggestions(branchId) {
+  if (!state.suggest || state.suggest.branchId !== branchId) {
+    state.suggest = { branchId, open: false, week: 0, showRecent: false, limit: SUGGEST_PAGE };
+  }
+  const s = state.suggest;
+  s.open = !s.open;
+  const box = document.getElementById(`suggestPanel-${branchId}`);
+  if (!s.open) { if (box) box.innerHTML = ""; return; }
+  if (box) box.innerHTML = `<div class="card sg-panel"><span class="spinner dark"></span> Loading the candidate list…</div>`;
+  const [ok] = await Promise.all([ensureCandidatesLoaded(), state.mappingsLoaded ? true : loadMappings()]);
+  if (!ok) {
+    if (box) box.innerHTML = `<div class="card sg-panel">Couldn't load the candidate list — try again in a moment.</div>`;
+    s.open = false;
+    return;
+  }
+  fetchSiblingCandidates();
+  renderSuggestions();
+}
+
+function setSuggestOption(key, value) {
+  if (!state.suggest) return;
+  state.suggest[key] = value;
+  if (key !== "limit") state.suggest.limit = SUGGEST_PAGE;
+  renderSuggestions();
+}
+
+function blurbPreview(html) {
+  const tmp = document.createElement("div");
+  tmp.innerHTML = html || "";
+  const items = [...tmp.querySelectorAll("li")].map(li => li.textContent.trim()).filter(Boolean).slice(0, 2);
+  return items.length ? items.join(" · ") : tmp.textContent.trim().slice(0, 160);
+}
+
+function renderSuggestions() {
+  const s = state.suggest;
+  if (!s) return;
+  const box = document.getElementById(`suggestPanel-${s.branchId}`);
+  if (!box) return;
+  if (!s.open) { box.innerHTML = ""; return; }
+  const branch = state.branches.find(b => b.branchId === s.branchId);
+  if (!branch || !Array.isArray(branch.candidates)) return;
+
+  const fp = parseFocus(branch.notes);
+  if (!s.week) s.week = fp && !fp[0] && fp[1] ? 2 : 1;
+  const r = computeSuggestions(branch, s);
+  const sib = state.siblingFetch;
+  const weekBtn = (n) => {
+    const f = fp && fp[n - 1];
+    return `<button type="button" class="btn btn-sm ${s.week === n ? "btn-primary" : "btn-ghost"}" ${f ? "" : "disabled"} onclick="setSuggestOption('week', ${n})" title="${f ? escapeHtml(f.text) : "No focus set for this week"}">Week ${n}${f ? ": " + escapeHtml(f.text) : ""}</button>`;
+  };
+
+  const chips = [
+    `State: <b>${r.target.any ? "any" : r.target.states.join(" / ")}</b>`,
+    `Industry: <b>${r.useIndustry ? escapeHtml(r.campaignIndustry) : "not filtered"}</b>`,
+    r.spec ? `Categories: <b>${escapeHtml([...r.spec.cats].join(", ") || "—")}</b>` : `Categories: <b>not filtered</b>`
+  ].join(" · ");
+
+  const notes = [];
+  if (!fp) notes.push("This email has no FY27 focus in its notes, so suggestions use state and industry only.");
+  if (r.spec && r.spec.unknown.length) notes.push(`Not recognised in the focus: ${escapeHtml(r.spec.unknown.join(", "))}.`);
+  if (sib && sib.loading) notes.push("Checking the other emails in this campaign so people already used there are left out…");
+  if (sib && !sib.loading && sib.failed) notes.push(`⚠ Couldn't read ${sib.failed} other email${sib.failed === 1 ? "" : "s"} — someone may already be used there.`);
+
+  const st = r.stats;
+  const hidden = [];
+  if (st.recent) hidden.push(`${st.recent} used in the last ${RECENT_USE_WEEKS} weeks`);
+  if (st.inCampaign) hidden.push(`${st.inCampaign} already in this campaign`);
+  if (st.noCategory) hidden.push(`${st.noCategory} with no category`);
+  if (st.noBlurb) hidden.push(`${st.noBlurb} with no dot points yet`);
+
+  const shown = r.rows.slice(0, s.limit);
+  const rowHtml = shown.map(x => {
+    const c = x.c, id = String(c.id).replace(/[^\w-]/g, "");
+    const used = c.lastUsedDate ? `Last used ${fmtDateOnly(c.lastUsedDate)}${c.lastUsedCampaign ? " (" + escapeHtml(c.lastUsedCampaign) + ")" : ""}` : "Never used";
+    const meta = [x.prof.state || "state unknown", c.city, x.cats.join(", "), c.promptDate ? "Prompt " + fmtDateOnly(c.promptDate) : "", used, "#" + id].filter(Boolean).map(v => escapeHtml(v)).join(" · ");
+    return `<div class="sg-row">
+      <div class="sg-main">
+        <div class="sg-title"><b>${escapeHtml(c.title)}</b>
+          ${x.priority ? `<span class="sg-pri">Priority</span>` : ""}
+          ${x.sectorHit ? `<span class="sg-tag">sector match</span>` : ""}
+          ${x.stateUnknown ? `<span class="sg-tag warn">state unknown</span>` : ""}
+          ${x.isRecent ? `<span class="sg-tag warn">used recently</span>` : ""}</div>
+        <div class="sg-meta">${meta}</div>
+        <div class="sg-blurb">${escapeHtml(blurbPreview(c.blurb))}</div>
+      </div>
+      <button type="button" class="btn btn-accent btn-sm" onclick="addSuggestedCandidate('${branch.branchId}','${id}')">+ Add</button>
+    </div>`;
+  }).join("");
+
+  box.innerHTML = `<div class="card sg-panel">
+    <div class="sg-head"><b>💡 Suggested candidates</b>
+      <button type="button" class="btn btn-ghost btn-sm" onclick="toggleSuggestions('${branch.branchId}')">Close</button></div>
+    <div class="sg-chips">${chips}</div>
+    ${fp ? `<div class="sg-weeks">${weekBtn(1)} ${weekBtn(2)}</div>` : ""}
+    <label class="sg-recent"><input type="checkbox" ${s.showRecent ? "checked" : ""} onchange="setSuggestOption('showRecent', this.checked)"> Include people used in the last ${RECENT_USE_WEEKS} weeks</label>
+    ${notes.map(n => `<div class="sg-note">${n}</div>`).join("")}
+    <div class="sg-count"><b>${r.rows.length}</b> suggestion${r.rows.length === 1 ? "" : "s"}${hidden.length ? ` <span>· not shown: ${hidden.join(", ")}</span>` : ""}</div>
+    ${rowHtml || `<div class="sg-note">Nobody in the pool matches this email right now.</div>`}
+    ${r.rows.length > shown.length ? `<button type="button" class="btn btn-ghost btn-sm" onclick="setSuggestOption('limit', ${s.limit + SUGGEST_PAGE})">Show ${Math.min(SUGGEST_PAGE, r.rows.length - shown.length)} more</button>` : ""}
+  </div>`;
+}
+
+const addingSuggested = new Set();
+async function addSuggestedCandidate(branchId, candidateId) {
+  if (addingSuggested.has(candidateId)) return;
+  const branch = state.branches.find(b => b.branchId === branchId);
+  const c = state.allCandidates.find(x => String(x.id) === String(candidateId));
+  if (!branch || !c || !Array.isArray(branch.candidates)) return;
+  if (branch.candidates.some(x => String(x.candidateId) === String(candidateId))) return;
+  addingSuggested.add(candidateId);
+  try {
+    await withLoading("Adding candidate…", async () => {
+      await callFlow(FLOW_URLS.upsertBranchCandidate, { branchId, candidateId: String(candidateId) });
+      branch.candidates.push({ candidateId: String(candidateId), name: c.title, currentTitle: c.title, blurb: c.blurb || "", skills: c.skills || "" });
+      toast("Candidate added", "success");
+      refreshBranchInPlace(branchId, false);
+      await bumpBranchStatusIfNotStarted(branchId);
+    });
+    renderSuggestions();
+  } catch (err) {
+    toast("Couldn't add candidate: " + err.message, "error");
+  } finally {
+    addingSuggested.delete(candidateId);
   }
 }
 
