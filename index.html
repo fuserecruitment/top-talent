@@ -6219,6 +6219,9 @@ The brief's candidateCount says how many candidates you are given. Return exactl
 Return ONLY JSON with no other text, in exactly this shape, best first:
 {"ranked":[{"id":"<candidate id>","score":<0-100>,"reason":"<at most 20 words citing specific evidence>"}]}`;
 
+// A blurb that is only an empty editor paragraph (what Bullhorn exports for "no dot points yet") has no text.
+const blurbIsEmpty = c => !!c && c.blurb !== undefined && !plainDotPoints(c.blurb, 5);
+
 function plainDotPoints(html, max) {
   const tmp = document.createElement("div");
   tmp.innerHTML = html || "";
@@ -6269,12 +6272,14 @@ async function runAiRank(branchId) {
   const branch = state.branches.find(b => b.branchId === branchId);
   if (!branch) return;
   const r = computeSuggestions(branch, s);
-  const pool = r.rows.slice(0, AI_POOL);
+  let pool = r.rows.slice(0, AI_POOL);
   if (!pool.length) { toast("There's nobody to rank yet", "error"); return; }
   s.aiBusy = true;
   renderSuggestions();
   try {
     if (!(await ensureBlurbs(pool.map(x => String(x.c.id))))) throw new Error("couldn't load their dot points");
+    pool = pool.filter(x => !blurbIsEmpty(x.c)); // nothing for the AI to judge them on
+    if (!pool.length) throw new Error("none of them have dot points yet");
     const fp = parseFocus(branch.notes);
     const f = fp && fp[s.week - 1];
     const payload = {
@@ -6356,10 +6361,11 @@ function renderSuggestions() {
           ${x.stateUnknown ? `<span class="sg-tag warn">state unknown</span>` : ""}</div>
         <div class="sg-meta">${meta}</div>
         ${x.ai ? `<div class="sg-ai">✨ ${x.ai.score !== null ? x.ai.score + "/100 — " : ""}${escapeHtml(x.ai.reason)}</div>` : ""}
-        ${needsBlurb(c) ? `<button type="button" class="btn btn-ghost btn-sm" onclick="showSuggestionBlurbs('${branch.branchId}','${id}')">Show dot points</button>`
+        ${blurbIsEmpty(c) ? `<div class="sg-ai" style="color:#a8650a;">No dot points yet — add them in Bullhorn first</div>`
+          : needsBlurb(c) ? `<button type="button" class="btn btn-ghost btn-sm" onclick="showSuggestionBlurbs('${branch.branchId}','${id}')">Show dot points</button>`
           : `<div class="sg-blurb">${escapeHtml(blurbPreview(c.blurb))}</div>`}
       </div>
-      <button type="button" class="btn btn-accent btn-sm" onclick="addSuggestedCandidate('${branch.branchId}','${id}')">+ Add</button>
+      <button type="button" class="btn btn-accent btn-sm" ${blurbIsEmpty(c) ? "disabled" : ""} onclick="addSuggestedCandidate('${branch.branchId}','${id}')">+ Add</button>
     </div>`;
   }).join("");
 
@@ -6406,6 +6412,7 @@ async function addSuggestedCandidate(branchId, candidateId) {
   try {
     await withLoading("Adding candidate…", async () => {
       if (!(await ensureBlurbs([candidateId]))) throw new Error("couldn't load their dot points");
+      if (blurbIsEmpty(c)) throw new Error("they have no dot points yet — add them in Bullhorn first");
       await callFlow(FLOW_URLS.upsertBranchCandidate, { branchId, candidateId: String(candidateId) });
       branch.candidates.push({ candidateId: String(candidateId), name: c.title, currentTitle: c.title, blurb: c.blurb || "", skills: c.skills || "" });
       toast("Candidate added", "success");
