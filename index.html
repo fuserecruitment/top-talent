@@ -4276,7 +4276,14 @@ function renderBranchWorkspace(branch) {
   return wrap;
 }
 
-function switchTab(tab) {
+async function switchTab(tab) {
+  if (tab === state.activeTab) return;
+  // The other tabs draw from saved data, and redrawing would throw away anything
+  // typed on Compose — so save it first, as moving to another email already does.
+  await autoSaveBranchIfDirty();
+  // If that save failed (or the campaign-link prompt was cancelled) stay on Compose
+  // with the edits still on screen, rather than losing them.
+  if (state.activeTab === "compose" && state.hasUnsavedChanges && document.getElementById(`branchName-${state.selectedBranchId}`)) return;
   state.activeTab = tab;
   renderWorkspace();
 }
