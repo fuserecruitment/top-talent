@@ -348,6 +348,12 @@
   .branch-nav-item .bn-meta{font-size:11px;color:rgba(255,255,255,.45);margin-top:1px;}
   .branch-nav-item.active .bn-meta{color:rgba(255,255,255,.7);}
   .branch-nav-item .bn-lock{color:#f5a623;font-size:10.5px;font-weight:600;}
+  .branch-nav-item{position:relative;}
+  .branch-nav-item .bn-name{padding-right:22px;}
+  .branch-nav-item .open-badge{position:absolute;right:8px;top:9px;margin-left:0;}
+  .open-badge{display:inline-flex;align-items:center;justify-content:center;min-width:16px;height:16px;padding:0 5px;margin-left:8px;border-radius:8px;background:#f5a623;color:#fff;font-size:10px;font-weight:700;line-height:1;vertical-align:middle;}
+  .open-total{font-size:11px;font-weight:600;color:#c77d0a;margin-left:6px;text-transform:none;letter-spacing:0;}
+  .sidebar-branches-head .open-total{color:#f5a623;}
   .branch-nav-delete-btn{
     width:20px;height:20px;flex-shrink:0;border:none;background:transparent;
     color:rgba(255,255,255,.35);font-size:15px;border-radius:5px;cursor:pointer;
@@ -2469,6 +2475,7 @@ async function loadCampaign(campaignId) {
     }
 
     state.campaign = data.campaign;
+    state.openCounts = {};
     state.industry = (data.campaign.Industry && data.campaign.Industry.Value) || null;
 
     try {
@@ -2515,6 +2522,7 @@ async function loadCampaign(campaignId) {
     renderSidebarCampaign();
     renderSidebarBranches();
     renderWorkspace();
+    loadOpenCommentCounts(); // background; fills in the amber badges as each email's comments arrive
   } catch (err) {
     ws.innerHTML = `<div class="empty-state"><div class="display">Couldn't load this campaign</div><div>${err.message}</div></div>`;
   }
@@ -2749,7 +2757,7 @@ function renderSidebarBranches() {
 
   const head = document.createElement("div");
   head.className = "sidebar-branches-head";
-  head.innerHTML = `<h3>Branches (${state.branches.length})</h3>
+  head.innerHTML = `<h3>Branches (${state.branches.length})${openTotalHtml()}</h3>
     <button class="sidebar-add-branch" onclick="addNewBranch()">+ Add</button>`;
 
   const list = document.createElement("div");
@@ -2772,6 +2780,7 @@ function renderSidebarBranches() {
     item.className = "branch-nav-item" + (state.selectedBranchId === branch.branchId ? " active" : "");
     item.innerHTML = `
       <div class="bn-name"><span class="bn-status-dot ${statusClass(branch.status || "Not Started")}" title="${branch.status || "Not Started"}"></span>${idx + 1}. ${branch.name || branch.branchId}</div>
+      ${openBadgeHtml(branch.branchId)}
       <div class="bn-meta">${isLockedByOther ? `<span class="bn-lock">🔒 ${state.lockDenied.lockedBy}</span>` : candidateCountText(branch)}</div>
     `;
     item.onclick = () => selectBranch(branch.branchId);
@@ -2996,7 +3005,7 @@ function renderCampaignBranchesList() {
   head.className = "sidebar-branches-head";
   head.style.padding = "0 0 12px";
   head.innerHTML = `
-    <h3 style="color:var(--ink-soft)">Branches (${state.branches.length})</h3>
+    <h3 style="color:var(--ink-soft)">Branches (${state.branches.length})${openTotalHtml()}</h3>
     <div>
       <button class="metrics-sidebar-btn" style="display:inline-block;width:auto;background:transparent;color:var(--accent);" onclick="viewMetrics()">📊 View Metrics</button>
       <button class="sidebar-add-branch" style="color:var(--accent);margin-left:10px;" onclick="addNewBranch()">+ Add Branch</button>
@@ -3031,7 +3040,7 @@ function renderCampaignBranchesList() {
               <button class="order-btn" onclick="moveBranch('${b.branchId}','down')" ${idx === state.branches.length - 1 ? "disabled" : ""} title="Move down">▼</button>
             </div>
           </td>
-          <td style="cursor:pointer" onclick="selectBranch('${b.branchId}')"><b>${idx + 1}. ${b.name || b.branchId}</b></td>
+          <td style="cursor:pointer" onclick="selectBranch('${b.branchId}')"><b>${idx + 1}. ${b.name || b.branchId}</b>${openBadgeHtml(b.branchId)}</td>
           <td style="cursor:pointer" onclick="selectBranch('${b.branchId}')">${b.subjectLine || "(no subject)"}</td>
           <td style="cursor:pointer" onclick="selectBranch('${b.branchId}')">${b.status ? `<span class="status-pill ${statusClass(b.status)}">${b.status}</span>` : "—"}</td>
           <td style="cursor:pointer" onclick="selectBranch('${b.branchId}')">${candidateCountText(b)}</td>
@@ -6235,33 +6244,28 @@ async function submitInlineNote(branchId, sectionKey) {
   }
 }
 
-async function loadAndRenderReview(branchId) {
-  const rail = document.getElementById(`reviewCommentsRail-${branchId}`);
-  if (!rail) return;
-  const branch = state.branches.find(b => b.branchId === branchId);
-  if (!branch) return;
+/* =========================================================
+   OPEN-COMMENT BADGES — a small amber number per email (and a total) for
+   comments that still need resolving. Counted in the background when a
+   campaign opens (getComments is per email), then kept up to date as
+   comments are added or resolved.
+   ========================================================= */
+// IsResolved is a SharePoint Choice column (Yes/No); depending on how the flow
+// shapes its output it can come back as a plain "Yes"/"No" string, a {Value:"Yes"}
+// object, or (older data) a boolean-looking "true"/"false" string - normalise all
+// of those into a real boolean.
+function normalizeComments(raw) {
+  return (raw || []).map(cm => {
+    const v = (cm.isResolved && typeof cm.isResolved === "object") ? cm.isResolved.Value : cm.isResolved;
+    const isResolved = v === true || v === 1 || ["true", "1", "yes"].includes(String(v).toLowerCase());
+    return { ...cm, isResolved };
+  });
+}
 
-  let comments = [];
-  try {
-    const data = await callFlow(FLOW_URLS.getComments, { branchId });
-    // IsResolved is a SharePoint Choice column (Yes/No), and depending on how
-    // the flow shapes its output this can come back as a plain "Yes"/"No"
-    // string, a {Value:"Yes"} object, or (for older data) a boolean-looking
-    // "true"/"false" string — normalize all of those into a real boolean so
-    // a genuinely-resolved comment doesn't get misread as still open.
-    comments = (data.comments || []).map(cm => {
-      const raw = (cm.isResolved && typeof cm.isResolved === "object") ? cm.isResolved.Value : cm.isResolved;
-      const isResolved = raw === true || raw === 1 || ["true", "1", "yes"].includes(String(raw).toLowerCase());
-      return { ...cm, isResolved };
-    });
-  } catch (err) {
-    rail.innerHTML = `<div class="empty-state"><div class="display">Couldn't load comments</div><div>${err.message}</div></div>`;
-    return;
-  }
-
-  // Replies are stored as ordinary comments whose text starts with a
-  // "[[reply:<parent id>]]" marker. Split them out here so everything else
-  // (open counts, filters, highlighting) only ever sees top-level comments.
+// Replies are stored as ordinary comments whose text starts with a
+// "[[reply:<parent id>]]" marker. Split them out so everything else (open
+// counts, filters, highlighting) only ever sees top-level comments.
+function splitReplies(comments) {
   const replyMarker = /^\[\[reply:(\d+)\]\]\s*/;
   const parentIds = new Set(comments.filter(cm => !replyMarker.test(cm.commentText || "")).map(cm => String(cm.id)));
   const replies = [];
@@ -6273,7 +6277,84 @@ async function loadAndRenderReview(branchId) {
     if (parentIds.has(m[1])) replies.push({ ...stripped, parentId: m[1] });
     else topLevel.push(stripped);
   });
+  return { topLevel, replies };
+}
+
+const openCountOf = topLevel => topLevel.filter(cm => !cm.isResolved).length;
+
+function openBadgeHtml(branchId) {
+  const n = (state.openCounts || {})[branchId] || 0;
+  return `<span class="open-badge" data-open-branch="${branchId}" title="${n} open comment${n === 1 ? "" : "s"}" style="display:${n > 0 ? "inline-flex" : "none"}">${n}</span>`;
+}
+
+function openTotal() {
+  const counts = state.openCounts || {};
+  return (state.branches || []).reduce((a, b) => a + (counts[b.branchId] || 0), 0);
+}
+
+function openTotalHtml() {
+  const t = openTotal();
+  return `<span class="open-total" data-open-total>${t > 0 ? `· ${t} open comment${t === 1 ? "" : "s"}` : ""}</span>`;
+}
+
+// Updates the badges already on screen in place (no re-render, so nothing you're typing is disturbed).
+function refreshCommentBadges() {
+  const counts = state.openCounts || {};
+  document.querySelectorAll("[data-open-branch]").forEach(el => {
+    const n = counts[el.dataset.openBranch] || 0;
+    el.textContent = n;
+    el.style.display = n > 0 ? "inline-flex" : "none";
+    el.title = `${n} open comment${n === 1 ? "" : "s"}`;
+  });
+  const t = openTotal();
+  document.querySelectorAll("[data-open-total]").forEach(el => {
+    el.textContent = t > 0 ? `· ${t} open comment${t === 1 ? "" : "s"}` : "";
+  });
+}
+
+function setOpenCount(branchId, n) {
+  if (!state.openCounts) state.openCounts = {};
+  state.openCounts[branchId] = n;
+  refreshCommentBadges();
+}
+
+// Quietly reads every email's comments (3 at a time) after a campaign opens. An email whose
+// request fails keeps no badge rather than a wrong "0". Sent campaigns are skipped.
+async function loadOpenCommentCounts() {
+  const run = state.openCountsRun = (state.openCountsRun || 0) + 1;
+  if (!state.campaign || (state.campaign.Status && state.campaign.Status.Value) === "Sent") return;
+  const ids = state.branches.map(b => b.branchId);
+  for (let i = 0; i < ids.length; i += 3) {
+    if (run !== state.openCountsRun) return; // a different campaign was opened meanwhile
+    await Promise.all(ids.slice(i, i + 3).map(async id => {
+      try {
+        const data = await callFlow(FLOW_URLS.getComments, { branchId: id }, 30000);
+        if (run !== state.openCountsRun) return;
+        state.openCounts[id] = openCountOf(splitReplies(normalizeComments(data.comments)).topLevel);
+      } catch (e) { /* leave this one without a badge */ }
+    }));
+    if (run === state.openCountsRun) refreshCommentBadges();
+  }
+}
+
+async function loadAndRenderReview(branchId) {
+  const rail = document.getElementById(`reviewCommentsRail-${branchId}`);
+  if (!rail) return;
+  const branch = state.branches.find(b => b.branchId === branchId);
+  if (!branch) return;
+
+  let comments = [];
+  try {
+    const data = await callFlow(FLOW_URLS.getComments, { branchId });
+    comments = normalizeComments(data.comments);
+  } catch (err) {
+    rail.innerHTML = `<div class="empty-state"><div class="display">Couldn't load comments</div><div>${err.message}</div></div>`;
+    return;
+  }
+
+  const { topLevel, replies } = splitReplies(comments);
   comments = topLevel;
+  setOpenCount(branchId, openCountOf(comments));
 
   // Cache so switching the All/Open/Resolved filter doesn't need a refetch
   state.reviewCommentsCache = { branchId, comments, replies };
@@ -6446,6 +6527,7 @@ async function toggleReviewComment(commentId, isResolved) {
     const cached = state.reviewCommentsCache.comments.find(cm => cm.id === commentId);
     if (cached) cached.isResolved = isResolved;
     const branchId = state.reviewCommentsCache.branchId;
+    if (branchId) setOpenCount(branchId, openCountOf(state.reviewCommentsCache.comments));
     if (branchId) {
       const branch = state.branches.find(b => b.branchId === branchId);
       if (branch) {
