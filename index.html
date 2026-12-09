@@ -883,7 +883,7 @@
 /* =========================================================
    CONFIG — flow URLs and fixed reference lists
    ========================================================= */
-const FLOW_URLS = { getSenders: "https://top-talent-proxy.marketing-1b3.workers.dev/api/getSenders", saveSender: "https://top-talent-proxy.marketing-1b3.workers.dev/api/saveSender", getCampaignState: "https://top-talent-proxy.marketing-1b3.workers.dev/api/getCampaignState", upsertCampaign: "https://top-talent-proxy.marketing-1b3.workers.dev/api/upsertCampaign", upsertBranch: "https://top-talent-proxy.marketing-1b3.workers.dev/api/upsertBranch", upsertCandidate: "https://top-talent-proxy.marketing-1b3.workers.dev/api/upsertCandidate", upsertBranchCandidate: "https://top-talent-proxy.marketing-1b3.workers.dev/api/upsertBranchCandidate", lockBranch: "https://top-talent-proxy.marketing-1b3.workers.dev/api/lockBranch", removeBranchCandidate: "https://top-talent-proxy.marketing-1b3.workers.dev/api/removeBranchCandidate", getRoleTitles: "https://top-talent-proxy.marketing-1b3.workers.dev/api/getRoleTitles", getMetricsInsights: "https://top-talent-proxy.marketing-1b3.workers.dev/api/getMetricsInsights", reorderBranch: "https://top-talent-proxy.marketing-1b3.workers.dev/api/reorderBranch", reorderBranchCandidate: "https://top-talent-proxy.marketing-1b3.workers.dev/api/reorderBranchCandidate", getAllCandidates: "https://top-talent-proxy.marketing-1b3.workers.dev/api/getAllCandidates", getBranchCandidates: "https://top-talent-proxy.marketing-1b3.workers.dev/api/getBranchCandidates", getAllCampaigns: "https://top-talent-proxy.marketing-1b3.workers.dev/api/getAllCampaigns", getBranchTemplates: "https://top-talent-proxy.marketing-1b3.workers.dev/api/getBranchTemplates", deleteCampaign: "https://top-talent-proxy.marketing-1b3.workers.dev/api/deleteCampaign", deleteBranch: "https://top-talent-proxy.marketing-1b3.workers.dev/api/deleteBranch", getCampaignMetricsOverview: "https://top-talent-proxy.marketing-1b3.workers.dev/api/getCampaignMetricsOverview", renameCampaign: "https://top-talent-proxy.marketing-1b3.workers.dev/api/renameCampaign", getComments: "https://top-talent-proxy.marketing-1b3.workers.dev/api/getComments", addComment: "https://top-talent-proxy.marketing-1b3.workers.dev/api/addComment", toggleCommentResolved: "https://top-talent-proxy.marketing-1b3.workers.dev/api/toggleCommentResolved", importCandidates: "https://top-talent-proxy.marketing-1b3.workers.dev/api/importCandidates", getMappings: "https://top-talent-proxy.marketing-1b3.workers.dev/api/getMappings", saveMapping: "https://top-talent-proxy.marketing-1b3.workers.dev/api/saveMapping" };
+const FLOW_URLS = { getCandidateBlurbs: "https://top-talent-proxy.marketing-1b3.workers.dev/api/getCandidateBlurbs", getSenders: "https://top-talent-proxy.marketing-1b3.workers.dev/api/getSenders", saveSender: "https://top-talent-proxy.marketing-1b3.workers.dev/api/saveSender", getCampaignState: "https://top-talent-proxy.marketing-1b3.workers.dev/api/getCampaignState", upsertCampaign: "https://top-talent-proxy.marketing-1b3.workers.dev/api/upsertCampaign", upsertBranch: "https://top-talent-proxy.marketing-1b3.workers.dev/api/upsertBranch", upsertCandidate: "https://top-talent-proxy.marketing-1b3.workers.dev/api/upsertCandidate", upsertBranchCandidate: "https://top-talent-proxy.marketing-1b3.workers.dev/api/upsertBranchCandidate", lockBranch: "https://top-talent-proxy.marketing-1b3.workers.dev/api/lockBranch", removeBranchCandidate: "https://top-talent-proxy.marketing-1b3.workers.dev/api/removeBranchCandidate", getRoleTitles: "https://top-talent-proxy.marketing-1b3.workers.dev/api/getRoleTitles", getMetricsInsights: "https://top-talent-proxy.marketing-1b3.workers.dev/api/getMetricsInsights", reorderBranch: "https://top-talent-proxy.marketing-1b3.workers.dev/api/reorderBranch", reorderBranchCandidate: "https://top-talent-proxy.marketing-1b3.workers.dev/api/reorderBranchCandidate", getAllCandidates: "https://top-talent-proxy.marketing-1b3.workers.dev/api/getAllCandidates", getBranchCandidates: "https://top-talent-proxy.marketing-1b3.workers.dev/api/getBranchCandidates", getAllCampaigns: "https://top-talent-proxy.marketing-1b3.workers.dev/api/getAllCampaigns", getBranchTemplates: "https://top-talent-proxy.marketing-1b3.workers.dev/api/getBranchTemplates", deleteCampaign: "https://top-talent-proxy.marketing-1b3.workers.dev/api/deleteCampaign", deleteBranch: "https://top-talent-proxy.marketing-1b3.workers.dev/api/deleteBranch", getCampaignMetricsOverview: "https://top-talent-proxy.marketing-1b3.workers.dev/api/getCampaignMetricsOverview", renameCampaign: "https://top-talent-proxy.marketing-1b3.workers.dev/api/renameCampaign", getComments: "https://top-talent-proxy.marketing-1b3.workers.dev/api/getComments", addComment: "https://top-talent-proxy.marketing-1b3.workers.dev/api/addComment", toggleCommentResolved: "https://top-talent-proxy.marketing-1b3.workers.dev/api/toggleCommentResolved", importCandidates: "https://top-talent-proxy.marketing-1b3.workers.dev/api/importCandidates", getMappings: "https://top-talent-proxy.marketing-1b3.workers.dev/api/getMappings", saveMapping: "https://top-talent-proxy.marketing-1b3.workers.dev/api/saveMapping" };
 
 // Must match the exact Choice values in the TopTalentCampaigns.Industry column
 const INDUSTRIES = ["Insurance", "Manufacturing", "Trades", "Infrastructure"];
@@ -1309,6 +1309,31 @@ async function loadAllCandidates() {
   })();
   try { return await _candidatesPending; }
   finally { _candidatesPending = null; renderDataStatus(); }
+}
+
+/* DOT POINTS ON DEMAND - the big candidate list can leave the dot points out (they are
+   most of its size) and send only hasBlurb; getCandidateBlurbs then fetches them for the
+   people actually needed. Until the list flow is trimmed the blurbs simply arrive inline,
+   and none of this fetches anything. NEVER save a candidate's blurb from the list without
+   calling ensureBlurbs first: an unloaded blurb is undefined, and saving "" would wipe it. */
+const needsBlurb = c => !!c && c.blurb === undefined && c.hasBlurb !== false;
+const candHasBlurb = c => !!c && (!!c.blurb || c.hasBlurb === true);
+async function ensureBlurbs(ids) {
+  const want = [...new Set((ids || []).map(String))]
+    .filter(id => needsBlurb((state.allCandidates || []).find(c => String(c.id) === id)));
+  try {
+    for (let i = 0; i < want.length; i += 50) {
+      const chunk = want.slice(i, i + 50);
+      const data = await callFlow(FLOW_URLS.getCandidateBlurbs, { ids: chunk.join(",") }, 60000);
+      const got = new Map((data.candidates || []).map(g => [String(g.id), g.blurb || ""]));
+      chunk.forEach(id => {
+        const c = state.allCandidates.find(x => String(x.id) === id);
+        // a person the flow didn't return is left unloaded (not set to "") so nothing saves them blank
+        if (c && got.has(id)) { c.blurb = got.get(id); c.hasBlurb = !!c.blurb; }
+      });
+    }
+  } catch (err) { console.warn("Couldn't load dot points:", err.message); return false; }
+  return (ids || []).every(id => !needsBlurb((state.allCandidates || []).find(c => String(c.id) === String(id))));
 }
 
 // For anything that writes candidate data: use the live list, loading it now
@@ -5759,6 +5784,7 @@ async function selectNewCandidateSuggestion(branchId, candidateId) {
   }
   const known = state.allCandidates.find(c => c.id === candidateId);
   if (!known) return;
+  if (!(await ensureBlurbs([candidateId]))) { toast("Couldn't load their dot points — try again", "error"); return; } // filling the rest without them could save a blank blurb
   document.getElementById(`newCandId-${branchId}`).value = known.id;
   document.getElementById(`newCandTitle-${branchId}`).value = known.title || "";
   document.getElementById(`newCandSkills-${branchId}`).value = known.skills || "";
@@ -5905,6 +5931,10 @@ async function createAndLinkCandidate(branchId) {
   }
   const known = state.allCandidates.find(c => c.id === candidateId);
   if (known && fieldsAreBlank) {
+    createCandidateInFlight = true;
+    const blurbsOk = await ensureBlurbs([candidateId]);
+    createCandidateInFlight = false;
+    if (!blurbsOk) { toast("Couldn't load this candidate's dot points — try again, or paste them in", "error"); return; }
     currentTitle = known.title || "";
     skills = known.skills || "";
     blurb = known.blurb || "";
@@ -6058,7 +6088,7 @@ function computeSuggestions(branch, opts) {
       if (!cats.some(x => spec.cats.has(x))) continue;
     }
     if (spec && spec.excludeSector && spec.excludeSector.test(c.sectors || "")) continue;
-    if (!c.title || !c.blurb) { stats.noBlurb++; continue; }
+    if (!c.title || !candHasBlurb(c)) { stats.noBlurb++; continue; }
     if (used.has(id)) { stats.inCampaign++; continue; }
     if (c.lastUsedDate) { stats.used++; continue; } // already sent in a campaign (should be Used; this catches a status that hasn't caught up)
     const sectorHit = [...(spec ? spec.sectors : []), ...segmentRes].some(r => r.test(c.sectors || ""));
@@ -6171,7 +6201,8 @@ function renderSuggestions() {
           ${x.sectorHit ? `<span class="sg-tag">sector match</span>` : ""}
           ${x.stateUnknown ? `<span class="sg-tag warn">state unknown</span>` : ""}</div>
         <div class="sg-meta">${meta}</div>
-        <div class="sg-blurb">${escapeHtml(blurbPreview(c.blurb))}</div>
+        ${needsBlurb(c) ? `<button type="button" class="btn btn-ghost btn-sm" onclick="showSuggestionBlurbs('${branch.branchId}','${id}')">Show dot points</button>`
+          : `<div class="sg-blurb">${escapeHtml(blurbPreview(c.blurb))}</div>`}
       </div>
       <button type="button" class="btn btn-accent btn-sm" onclick="addSuggestedCandidate('${branch.branchId}','${id}')">+ Add</button>
     </div>`;
@@ -6184,9 +6215,24 @@ function renderSuggestions() {
     ${fp ? `<div class="sg-weeks">${weekBtn(1)} ${weekBtn(2)}</div>` : ""}
     ${notes.map(n => `<div class="sg-note">${n}</div>`).join("")}
     <div class="sg-count"><b>${r.rows.length}</b> suggestion${r.rows.length === 1 ? "" : "s"}${hidden.length ? ` <span>· not shown: ${hidden.join(", ")}</span>` : ""}</div>
+    ${shown.filter(x => needsBlurb(x.c)).length > 1 ? `<button type="button" class="btn btn-ghost btn-sm" onclick="showSuggestionBlurbs('${branch.branchId}')">Show dot points for all ${shown.filter(x => needsBlurb(x.c)).length}</button>` : ""}
     ${rowHtml || `<div class="sg-note">Nobody in the pool matches this email right now.</div>`}
     ${r.rows.length > shown.length ? `<button type="button" class="btn btn-ghost btn-sm" onclick="setSuggestOption('limit', ${s.limit + SUGGEST_PAGE})">Show ${Math.min(SUGGEST_PAGE, r.rows.length - shown.length)} more</button>` : ""}
   </div>`;
+}
+
+// One person's dot points (id given) or every shown suggestion's.
+async function showSuggestionBlurbs(branchId, candidateId) {
+  const s = state.suggest;
+  let ids;
+  if (candidateId) ids = [candidateId];
+  else {
+    const branch = state.branches.find(b => b.branchId === branchId);
+    ids = branch ? computeSuggestions(branch, s).rows.slice(0, s.limit).map(x => String(x.c.id)) : [];
+  }
+  const ok = await withLoading("Loading dot points…", () => ensureBlurbs(ids));
+  if (!ok) toast("Couldn't load some dot points — try again", "error");
+  renderSuggestions();
 }
 
 const addingSuggested = new Set();
@@ -6199,6 +6245,7 @@ async function addSuggestedCandidate(branchId, candidateId) {
   addingSuggested.add(candidateId);
   try {
     await withLoading("Adding candidate…", async () => {
+      if (!(await ensureBlurbs([candidateId]))) throw new Error("couldn't load their dot points");
       await callFlow(FLOW_URLS.upsertBranchCandidate, { branchId, candidateId: String(candidateId) });
       branch.candidates.push({ candidateId: String(candidateId), name: c.title, currentTitle: c.title, blurb: c.blurb || "", skills: c.skills || "" });
       toast("Candidate added", "success");
@@ -6443,6 +6490,7 @@ async function runBulkPasteSave(branchId, branch, toAdd) {
       try {
         if (cand.existingRecord && !cand.wantsOverwrite) {
           // Keep their saved profile untouched — just link the existing record.
+          if (!(await ensureBlurbs([cand.candidateId]))) throw new Error("couldn't load their saved dot points");
           await callFlow(FLOW_URLS.upsertBranchCandidate, { branchId, candidateId: cand.candidateId });
           branch.candidates.push({
             candidateId: cand.candidateId, name: cand.existingRecord.title, currentTitle: cand.existingRecord.title,
