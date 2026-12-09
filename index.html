@@ -368,6 +368,8 @@
   .sg-pri{display:inline-block;margin-left:6px;padding:1px 7px;border-radius:9px;background:#f5a623;color:#fff;font-size:10.5px;font-weight:700;}
   .sg-tag{display:inline-block;margin-left:6px;padding:1px 7px;border-radius:9px;background:#e3f3fb;color:#007bb0;font-size:10.5px;font-weight:600;}
   .sg-tag.warn{background:#fdf0d8;color:#a8650a;}
+  .used-badge{display:inline-block;margin-left:6px;padding:1px 8px;border-radius:9px;background:#fdf0d8;color:#a8650a;font-size:11px;font-weight:600;}
+  .sender-default-row{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-top:4px;font-size:12.5px;color:var(--ink-soft);}
   .open-total{font-size:11px;font-weight:600;color:#c77d0a;margin-left:6px;text-transform:none;letter-spacing:0;}
   .sidebar-branches-head .open-total{color:#f5a623;}
   .branch-nav-delete-btn{
@@ -881,7 +883,7 @@
 /* =========================================================
    CONFIG — flow URLs and fixed reference lists
    ========================================================= */
-const FLOW_URLS = { getSenders: "https://top-talent-proxy.marketing-1b3.workers.dev/api/getSenders", saveSender: "https://top-talent-proxy.marketing-1b3.workers.dev/api/saveSender", getCampaignState: "https://top-talent-proxy.marketing-1b3.workers.dev/api/getCampaignState", upsertCampaign: "https://top-talent-proxy.marketing-1b3.workers.dev/api/upsertCampaign", upsertBranch: "https://top-talent-proxy.marketing-1b3.workers.dev/api/upsertBranch", upsertCandidate: "https://top-talent-proxy.marketing-1b3.workers.dev/api/upsertCandidate", upsertBranchCandidate: "https://top-talent-proxy.marketing-1b3.workers.dev/api/upsertBranchCandidate", lockBranch: "https://top-talent-proxy.marketing-1b3.workers.dev/api/lockBranch", removeBranchCandidate: "https://top-talent-proxy.marketing-1b3.workers.dev/api/removeBranchCandidate", getRoleTitles: "https://top-talent-proxy.marketing-1b3.workers.dev/api/getRoleTitles", getMetricsInsights: "https://top-talent-proxy.marketing-1b3.workers.dev/api/getMetricsInsights", reorderBranch: "https://top-talent-proxy.marketing-1b3.workers.dev/api/reorderBranch", reorderBranchCandidate: "https://top-talent-proxy.marketing-1b3.workers.dev/api/reorderBranchCandidate", getAllCandidates: "https://top-talent-proxy.marketing-1b3.workers.dev/api/getAllCandidates", getBranchCandidates: "https://top-talent-proxy.marketing-1b3.workers.dev/api/getBranchCandidates", getAllCampaigns: "https://top-talent-proxy.marketing-1b3.workers.dev/api/getAllCampaigns", getBranchTemplates: "https://top-talent-proxy.marketing-1b3.workers.dev/api/getBranchTemplates", deleteCampaign: "https://top-talent-proxy.marketing-1b3.workers.dev/api/deleteCampaign", deleteBranch: "https://top-talent-proxy.marketing-1b3.workers.dev/api/deleteBranch", getCampaignMetricsOverview: "https://top-talent-proxy.marketing-1b3.workers.dev/api/getCampaignMetricsOverview", renameCampaign: "https://top-talent-proxy.marketing-1b3.workers.dev/api/renameCampaign", getComments: "https://top-talent-proxy.marketing-1b3.workers.dev/api/getComments", addComment: "https://top-talent-proxy.marketing-1b3.workers.dev/api/addComment", toggleCommentResolved: "https://top-talent-proxy.marketing-1b3.workers.dev/api/toggleCommentResolved", importCandidates: "https://top-talent-proxy.marketing-1b3.workers.dev/api/importCandidates", getMappings: "https://top-talent-proxy.marketing-1b3.workers.dev/api/getMappings", saveMapping: "https://top-talent-proxy.marketing-1b3.workers.dev/api/saveMapping" };
+const FLOW_URLS = { getSenderDefaults: "https://top-talent-proxy.marketing-1b3.workers.dev/api/getSenderDefaults", saveSenderDefault: "https://top-talent-proxy.marketing-1b3.workers.dev/api/saveSenderDefault", getSenders: "https://top-talent-proxy.marketing-1b3.workers.dev/api/getSenders", saveSender: "https://top-talent-proxy.marketing-1b3.workers.dev/api/saveSender", getCampaignState: "https://top-talent-proxy.marketing-1b3.workers.dev/api/getCampaignState", upsertCampaign: "https://top-talent-proxy.marketing-1b3.workers.dev/api/upsertCampaign", upsertBranch: "https://top-talent-proxy.marketing-1b3.workers.dev/api/upsertBranch", upsertCandidate: "https://top-talent-proxy.marketing-1b3.workers.dev/api/upsertCandidate", upsertBranchCandidate: "https://top-talent-proxy.marketing-1b3.workers.dev/api/upsertBranchCandidate", lockBranch: "https://top-talent-proxy.marketing-1b3.workers.dev/api/lockBranch", removeBranchCandidate: "https://top-talent-proxy.marketing-1b3.workers.dev/api/removeBranchCandidate", getRoleTitles: "https://top-talent-proxy.marketing-1b3.workers.dev/api/getRoleTitles", getMetricsInsights: "https://top-talent-proxy.marketing-1b3.workers.dev/api/getMetricsInsights", reorderBranch: "https://top-talent-proxy.marketing-1b3.workers.dev/api/reorderBranch", reorderBranchCandidate: "https://top-talent-proxy.marketing-1b3.workers.dev/api/reorderBranchCandidate", getAllCandidates: "https://top-talent-proxy.marketing-1b3.workers.dev/api/getAllCandidates", getBranchCandidates: "https://top-talent-proxy.marketing-1b3.workers.dev/api/getBranchCandidates", getAllCampaigns: "https://top-talent-proxy.marketing-1b3.workers.dev/api/getAllCampaigns", getBranchTemplates: "https://top-talent-proxy.marketing-1b3.workers.dev/api/getBranchTemplates", deleteCampaign: "https://top-talent-proxy.marketing-1b3.workers.dev/api/deleteCampaign", deleteBranch: "https://top-talent-proxy.marketing-1b3.workers.dev/api/deleteBranch", getCampaignMetricsOverview: "https://top-talent-proxy.marketing-1b3.workers.dev/api/getCampaignMetricsOverview", renameCampaign: "https://top-talent-proxy.marketing-1b3.workers.dev/api/renameCampaign", getComments: "https://top-talent-proxy.marketing-1b3.workers.dev/api/getComments", addComment: "https://top-talent-proxy.marketing-1b3.workers.dev/api/addComment", toggleCommentResolved: "https://top-talent-proxy.marketing-1b3.workers.dev/api/toggleCommentResolved", importCandidates: "https://top-talent-proxy.marketing-1b3.workers.dev/api/importCandidates", getMappings: "https://top-talent-proxy.marketing-1b3.workers.dev/api/getMappings", saveMapping: "https://top-talent-proxy.marketing-1b3.workers.dev/api/saveMapping" };
 
 // Must match the exact Choice values in the TopTalentCampaigns.Industry column
 const INDUSTRIES = ["Insurance", "Manufacturing", "Trades", "Infrastructure"];
@@ -1297,6 +1299,7 @@ async function loadAllCandidates() {
       state.candidatesError = null;
       state.candidatesFromCache = null;
       cacheSet("candidates", { savedAt: Date.now(), list: state.allCandidates });
+      refreshUsedBadges();
       return true;
     } catch (err) {
       console.warn("Couldn't load candidate list for search:", err.message);
@@ -2758,11 +2761,14 @@ async function submitNewCampaign() {
         lastEditedBy: getUserName()
       });
 
+      if (mode !== "blank") await loadSenderDefaults(true);
       const prev = mode === "blank" ? null : await previousSenders(industry);
-      let carried = 0;
+      let carried = 0, fromDefault = 0;
       const senderFor = name => {
-        const hit = prev && prev.map.get(normEmailName(name));
-        if (hit) carried++;
+        const def = state.senderDefaults && state.senderDefaults.get(defaultKey(industry, name));
+        const defHit = def && { sender: def.name, senderTitle: def.position, senderEmail: def.email, senderPhone: def.mobile, senderWorkPhone: def.workPhone };
+        const hit = defHit || (prev && prev.map.get(normEmailName(name)));
+        if (defHit) fromDefault++; else if (hit) carried++;
         const x = hit || { sender: "%OWNER%", senderTitle: "%OWNERPOSITIONTITLE%", senderEmail: "%OWNEREMAIL%", senderPhone: "%OWNERMOBILE%", senderWorkPhone: "" };
         return { sender: x.sender, senderTitle: x.senderTitle, senderEmail: x.senderEmail, senderPhone: x.senderPhone,
                  ...(state.workPhoneSupported ? { senderWorkPhone: x.senderWorkPhone } : {}) };
@@ -2822,7 +2828,10 @@ async function submitNewCampaign() {
         }
       }
 
-      toast(prev && carried ? `Campaign created — senders carried over from ${prev.from} for ${carried} email${carried === 1 ? "" : "s"}` : "Campaign created", "success");
+      const notes = [];
+      if (fromDefault) notes.push(`${fromDefault} default sender${fromDefault === 1 ? "" : "s"}`);
+      if (prev && carried) notes.push(`${carried} carried over from ${prev.from}`);
+      toast(notes.length ? `Campaign created — senders: ${notes.join(", ")}` : "Campaign created", "success");
       state.creatingCampaign = false;
       await loadAllCampaigns();
       await loadCampaign(campaignId);
@@ -3929,6 +3938,60 @@ async function loadSenders() {
   }
   state.sendersLoading = false; state.sendersLoaded = true;
   refreshSenderPickers();
+  loadSenderDefaults();
+}
+
+/* DEFAULT SENDERS - "this email always uses this sender", per industry + email name.
+   Stored in SharePoint (getSenderDefaults / saveSenderDefault flows). A new campaign
+   starts each email with its default; with no default it copies the latest campaign. */
+const defaultKey = (industry, emailName) => (industry || "").trim().toLowerCase() + "|" + normEmailName(emailName);
+
+async function loadSenderDefaults(force) {
+  if (state.defaultsLoaded && !force) return;
+  try {
+    const data = await callFlow(FLOW_URLS.getSenderDefaults, {}, 30000);
+    const map = new Map();
+    (data.defaults || []).forEach(d => {
+      const x = normSender(d);
+      if (d.industry && d.emailName && x.email) map.set(defaultKey(d.industry, d.emailName), x);
+    });
+    state.senderDefaults = map;
+    state.defaultsSupported = true;
+  } catch (err) { state.senderDefaults = new Map(); state.defaultsSupported = false; } // flows not set up yet
+  state.defaultsLoaded = true;
+  refreshSenderDefaultRows();
+}
+
+function senderDefaultRowHtml(branchId) {
+  const branch = (state.branches || []).find(b => b.branchId === branchId);
+  if (!branch || !state.defaultsLoaded || !state.defaultsSupported) return "";
+  const def = state.senderDefaults.get(defaultKey(state.industry, branch.name));
+  return `${def ? `Default for this email: <b>${escapeHtml(def.name)}</b>` : "No default sender for this email yet"}
+    <button type="button" class="btn btn-ghost btn-sm" onclick="setSenderDefault('${branchId}')" title="New ${escapeHtml(state.industry || "")} campaigns will start this email with the sender shown above">Make the sender above the default</button>
+    ${def ? `<button type="button" class="btn btn-ghost btn-sm" onclick="setSenderDefault('${branchId}', true)">Clear default</button>` : ""}`;
+}
+function refreshSenderDefaultRows() {
+  document.querySelectorAll('[id^="senderDefault-"]').forEach(el => { el.innerHTML = senderDefaultRowHtml(el.id.slice("senderDefault-".length)); });
+}
+
+async function setSenderDefault(branchId, clear) {
+  const branch = (state.branches || []).find(b => b.branchId === branchId);
+  if (!branch) return;
+  const val = id => { const el = document.getElementById(`${id}-${branchId}`); return el ? el.value : ""; };
+  const s = clear ? normSender({}) : normSender({ name: val("branchSender"), position: val("branchSenderTitle"), email: val("branchSenderEmail"), mobile: val("branchSenderPhone"), workPhone: val("branchSenderWork") });
+  if (!clear && (!s.name || !s.email)) { toast("Add the sender's name and email first", "error"); return; }
+  const industry = state.industry || "";
+  await withLoading(clear ? "Clearing default…" : "Saving default…", async () => {
+    try {
+      await callFlow(FLOW_URLS.saveSenderDefault, { key: defaultKey(industry, branch.name), industry, emailName: cleanSp(branch.name), ...s });
+      if (clear) state.senderDefaults.delete(defaultKey(industry, branch.name));
+      else state.senderDefaults.set(defaultKey(industry, branch.name), s);
+      refreshSenderDefaultRows();
+      toast(clear ? "Default cleared" : `${s.name} is now the default for “${cleanSp(branch.name)}” in ${industry} campaigns`, "success");
+    } catch (err) {
+      toast("Couldn't save the default — " + err.message, "error");
+    }
+  });
 }
 
 function setSenderFields(branchId, v) {
@@ -4266,6 +4329,7 @@ function renderComposeTab(branch, isDenied) {
           ${dis ? "" : `<button type="button" class="btn btn-ghost btn-sm" onclick="saveSenderFromFields('${branch.branchId}')" title="Keep these details in the sender dropdown for everyone">Save as sender</button>`}
         </div>
       </div>
+      ${dis ? "" : `<div class="sender-default-row" id="senderDefault-${branch.branchId}">${senderDefaultRowHtml(branch.branchId)}</div>`}
     </div>
 
     <div class="card">
@@ -5526,6 +5590,22 @@ function refreshBranchInPlace(branchId, disabled) {
   renderSidebarBranches();
 }
 
+// "Last used" badge: shown on a candidate who already went out in an earlier campaign.
+// Hidden for this campaign's own send (once it's Sent, everyone in it is stamped with it).
+const normCampaignName = n => (n || "").replace(/[\u2010-\u2015]/g, "-").replace(/\s+/g, " ").trim().toLowerCase();
+function usedBadgeHtml(candidateId) {
+  const c = (state.allCandidates || []).find(x => String(x.id) === String(candidateId));
+  if (!c || !c.lastUsedDate) return "";
+  const here = state.campaign && normCampaignName(state.campaign.Title);
+  if (c.lastUsedCampaign && here && normCampaignName(c.lastUsedCampaign) === here) return "";
+  const camp = c.lastUsedCampaign ? ` · ${escapeHtml(c.lastUsedCampaign)}` : "";
+  return `<span class="used-badge" title="This candidate has already been sent in a campaign">Last used ${fmtDateOnly(c.lastUsedDate)}${camp}</span>`;
+}
+// The candidate list can arrive after an email is already on screen, so fill the badges in then.
+function refreshUsedBadges() {
+  document.querySelectorAll("[data-used-for]").forEach(el => { el.innerHTML = usedBadgeHtml(el.dataset.usedFor); });
+}
+
 function renderCandidates(branch, disabled) {
   const list = document.getElementById(`candidatesList-${branch.branchId}`);
   if (!list) return;
@@ -5552,6 +5632,7 @@ function renderCandidates(branch, disabled) {
             <div style="display:flex;align-items:center;gap:8px;">
               <span class="name">${idx + 1}. ${cand.name || "(unnamed)"}</span>
               <span class="cid">#${cand.candidateId}</span>
+              <span data-used-for="${cand.candidateId}">${usedBadgeHtml(cand.candidateId)}</span>
             </div>
             <span class="review-open-badge" id="candidateOpenBadge-${branch.branchId}-${cand.candidateId}" style="display:none;"></span>
           </div>
