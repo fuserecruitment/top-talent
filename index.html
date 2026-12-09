@@ -1856,7 +1856,7 @@ function parseBullhornExport(text) {
 
 // Work out what actually needs sending: everything new, known candidates whose
 // pool details changed, and known pool members missing from this export.
-function buildPoolPlan(rows, overwrite) {
+function buildPoolPlan(rows, overwrite, dropMode) {
   const known = new Map(state.allCandidates.map(c => [String(c.id), c]));
   const inFile = new Set(rows.map(r => r.candidateId));
   const send = [];
@@ -1872,7 +1872,11 @@ function buildPoolPlan(rows, overwrite) {
     if (same && !overwrite) { unchanged++; continue; }
     send.push({ ...r, poolStatus: status, mode: "upsert", writeContent: !!overwrite });
   }
-  const dropped = state.allCandidates.filter(c => c.poolStatus && c.inLatestExport !== false && !inFile.has(String(c.id)));
+  // "full": anyone in the pool who isn't in the file is dropped. "states": only people from the
+  // states the file contains (for exports split by state). "none": nobody (any other partial file).
+  const fileStates = new Set(rows.map(r => (r.state || "").toUpperCase()).filter(Boolean));
+  const dropped = dropMode === "none" ? [] : state.allCandidates.filter(c => c.poolStatus && c.inLatestExport !== false && !inFile.has(String(c.id))
+    && (dropMode === "states" ? fileStates.has((c.state || "").toUpperCase()) : true));
   dropped.forEach(c => send.push({ mode: "markMissing", candidateId: String(c.id) }));
   const count = fn => rows.filter(fn).length;
   return {
@@ -1899,7 +1903,7 @@ async function showCandidatePool() {
   // Compare the upload against what's already stored, so refresh that first.
   await Promise.all([loadAllCandidates(), loadMappings()]);
   const p = state.poolImport;
-  if (p && !p.running && !p.result) p.plan = buildPoolPlan(p.rows, p.overwrite);
+  if (p && !p.running && !p.result) p.plan = buildPoolPlan(p.rows, p.overwrite, p.dropMode);
   if (state.currentView === "candidatePool") renderWorkspace();
 }
 
@@ -1934,7 +1938,7 @@ function renderCandidatePoolView() {
         <div class="pool-stat"><b>${pl.isNew}</b><span>new to the planner</span></div>
         <div class="pool-stat"><b>${pl.existing}</b><span>already in the planner</span></div>
         <div class="pool-stat"><b>${pl.unchanged}</b><span>unchanged — will be skipped</span></div>
-        <div class="pool-stat"><b>${pl.dropped}</b><span>in the pool but not in this file</span></div>
+        <div class="pool-stat"><b>${p.dropMode === "none" ? "—" : pl.dropped}</b><span>${p.dropMode === "none" ? "not checked (partial file)" : "in the pool but not in this file — will be dropped"}</span></div>
       </div>
       <div class="pool-note">Status — ${statusText}</div>
       ${p.duplicates ? `<div class="pool-note">${p.duplicates} duplicate ID row${p.duplicates === 1 ? "" : "s"} in the file ignored.</div>` : ""}
@@ -1951,7 +1955,15 @@ function renderCandidatePoolView() {
         <span>Also replace the title and blurb of candidates already in the planner<br>
         <span class="pool-note">Off by default, so edits made in the planner aren't lost. New candidates always get the export's dot points.</span></span>
       </label>
-      <button class="btn btn-primary" id="poolImportBtn" onclick="runPoolImport(false)" ${p.running || pl.send.length === 0 ? "disabled" : ""}>
+      <label style="display:block;font-size:13px;margin:10px 0;">Is this the full Top Talent export?
+        <select onchange="setPoolDropMode(this.value)" ${p.running ? "disabled" : ""} style="display:block;margin-top:4px;max-width:520px;">
+          <option value="full" ${p.dropMode === "full" ? "selected" : ""}>Yes, the full export: anyone in the pool who isn't in the file is dropped</option>
+          <option value="states" ${p.dropMode === "states" ? "selected" : ""}>Partial, split by state: only drop people from the states in this file</option>
+          <option value="none" ${p.dropMode === "none" ? "selected" : ""}>Partial, any other split: don't drop anyone (add and update only)</option>
+        </select>
+        ${p.autoDropMode && p.dropMode === "none" ? `<span class="pool-note">Set to "don't drop anyone" because this file has far fewer people than the pool. Change it if this is the full export.</span>` : ""}
+      </label>
+      <button class="btn btn-primary" id="poolImportBtn" onclick="startPoolImport()" ${p.running || pl.send.length === 0 ? "disabled" : ""}>
         ${p.running ? "Importing…" : pl.send.length === 0 ? "Nothing to import" : `Import ${pl.send.length} candidate${pl.send.length === 1 ? "" : "s"} to SharePoint`}</button>
       <div class="pool-bar" id="poolBar" style="${p.running || r ? "" : "display:none;"}"><div id="poolBarFill" style="width:${r ? 100 : 0}%"></div></div>
       <div class="pool-note" id="poolProgress">${r ? poolResultText(r) : ""}</div>
@@ -2065,7 +2077,8 @@ async function handlePoolFile(file) {
     if (!(await loadAllCandidates()) && !state.candidatesLoaded) {
       throw new Error("Couldn't load the existing candidates to compare against, so this upload can't be checked safely. Try again in a minute.");
     }
-    state.poolImport = { fileName: file.name, rows, duplicates, overwrite: false, running: false, result: null, plan: buildPoolPlan(rows, false) };
+    const dropMode = defaultDropMode(rows.length);
+    state.poolImport = { fileName: file.name, rows, duplicates, overwrite: false, dropMode, autoDropMode: dropMode === "none", running: false, result: null, plan: buildPoolPlan(rows, false, dropMode) };
   } catch (err) {
     toast(err.message, "error");
     return;
@@ -2081,8 +2094,39 @@ function clearPoolImport() {
 function setPoolOverwrite(on) {
   const p = state.poolImport;
   p.overwrite = on;
-  p.plan = buildPoolPlan(p.rows, on);
+  p.plan = buildPoolPlan(p.rows, on, p.dropMode);
   renderWorkspace();
+}
+
+function setPoolDropMode(mode) {
+  const p = state.poolImport;
+  p.dropMode = mode;
+  p.plan = buildPoolPlan(p.rows, p.overwrite, mode);
+  renderWorkspace();
+}
+
+// A file with far fewer people than the pool is almost certainly a partial export, so start on the
+// safe choice (drop nobody); a file that looks full starts on "full".
+function defaultDropMode(rowCount) {
+  const active = state.allCandidates.filter(inActivePool).length;
+  return active && rowCount < active * 0.6 ? "none" : "full";
+}
+
+// Dropping a big share of the pool from a "full" file is almost always a partial file by mistake: confirm first.
+function startPoolImport() {
+  const p = state.poolImport;
+  if (!p || p.running) return;
+  const active = state.allCandidates.filter(inActivePool).length;
+  if (p.dropMode === "full" && p.plan.dropped >= 20 && p.plan.dropped >= active * 0.15) {
+    showConfirmModal({
+      title: "Drop " + p.plan.dropped + " people from the pool?",
+      message: `You've said this is the <b>full</b> export, so the <b>${p.plan.dropped}</b> pool members who aren't in this file (of ${active}) will be marked as no longer in the pool. If the file is only part of the export (one state, say), cancel and change the setting under "Is this the full export?".`,
+      confirmLabel: "Yes, it's the full export",
+      onConfirm: () => runPoolImport(false)
+    });
+    return;
+  }
+  runPoolImport(false);
 }
 
 async function runPoolImport(onlyFailed) {
