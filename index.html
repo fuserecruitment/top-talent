@@ -391,6 +391,8 @@
   .sg-blurb{font-size:12px;color:var(--ink-soft);margin-top:3px;overflow:hidden;text-overflow:ellipsis;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;}
   .sg-pri{display:inline-block;margin-left:6px;padding:1px 7px;border-radius:9px;background:#f5a623;color:#fff;font-size:10.5px;font-weight:700;}
   .sg-tag{display:inline-block;margin-left:6px;padding:1px 7px;border-radius:9px;background:#e3f3fb;color:#007bb0;font-size:10.5px;font-weight:600;}
+  .sg-opt{display:flex;align-items:center;gap:6px;font-size:12px;color:var(--ink-soft);margin:0 0 6px;text-transform:none;letter-spacing:0;font-weight:500;cursor:pointer;}
+  .sg-opt input{width:auto;margin:0;}
   .sg-tag.new{background:#e4f6e8;color:#1f7a3a;}
   .sg-tag.warn{background:#fdf0d8;color:#a8650a;}
   .sg-ai{margin-top:4px;font-size:12px;color:#5b3d8f;}
@@ -6261,7 +6263,7 @@ function computeSuggestions(branch, opts) {
   const focus = focusPair ? focusPair[(opts.week || 1) - 1] : null;
   const spec = focus ? focusSpec(focus) : null;
   const segmentRes = SEGMENT_SECTORS.filter(([n]) => n.test(target.segment)).map(([, s]) => s);
-  const pool = state.allCandidates.filter(inActivePool);
+  const pool = state.allCandidates.filter(opts.includeUsed ? (c => inActivePool(c) || (!!c.poolStatus && c.inLatestExport !== false && isUsedStatus(c.poolStatus))) : inActivePool);
   const known = new Set(pool.map(c => resolveCandidateProfile(c).industry).filter(Boolean));
   const useIndustry = !!campaignIndustry && known.has(campaignIndustry);
   const inBranch = new Set((branch.candidates || []).map(c => String(c.candidateId)));
@@ -6282,11 +6284,12 @@ function computeSuggestions(branch, opts) {
     if (spec && spec.excludeSector && spec.excludeSector.test(c.sectors || "")) continue;
     if (!c.title || !candHasBlurb(c)) { stats.noBlurb++; continue; }
     if (used.has(id)) { stats.inCampaign++; continue; }
-    if (c.lastUsedDate) { stats.used++; continue; } // already sent in a campaign (should be Used; this catches a status that hasn't caught up)
+    const wasUsed = !!c.lastUsedDate || isUsedStatus(c.poolStatus);
+    if (wasUsed && !opts.includeUsed) { stats.used++; continue; } // already sent in a campaign (should be Used; this catches a status that hasn't caught up)
     const sectorHit = [...(spec ? spec.sectors : []), ...segmentRes].some(r => r.test(c.sectors || ""));
-    rows.push({ c, prof, cats, sectorHit, stateUnknown: !target.any && !prof.state, priority: /^priority/i.test(c.poolStatus) });
+    rows.push({ c, prof, cats, sectorHit, wasUsed, stateUnknown: !target.any && !prof.state, priority: /^priority/i.test(c.poolStatus), tier: /^priority/i.test(c.poolStatus) ? 2 : /^queued/i.test(c.poolStatus) ? 1 : 0 });
   }
-  rows.sort((a, z) => (a.stateUnknown - z.stateUnknown) || (z.priority - a.priority) || (z.sectorHit - a.sectorHit)
+  rows.sort((a, z) => (a.wasUsed - z.wasUsed) || (a.stateUnknown - z.stateUnknown) || (z.tier - a.tier) || (z.sectorHit - a.sectorHit)
     || String(z.c.promptDate || "").localeCompare(String(a.c.promptDate || "")) || String(a.c.id).localeCompare(String(z.c.id)));
   return { rows, stats, target, spec, focus, focusPair, useIndustry, campaignIndustry };
 }
@@ -6335,6 +6338,7 @@ function setSuggestOption(key, value) {
   if (!state.suggest) return;
   state.suggest[key] = value;
   if (key !== "limit") state.suggest.limit = SUGGEST_PAGE;
+  if (key === "includeUsed") state.suggest.ai = null; // the list changed, so an earlier AI order no longer applies
   renderSuggestions();
 }
 
@@ -6493,6 +6497,8 @@ function renderSuggestions() {
       <div class="sg-main">
         <div class="sg-title">${blurbIsEmpty(c) ? "" : `<button type="button" class="sg-chev ${s.expanded.has(id) ? "open" : ""}" onclick="toggleSuggestionDots('${branch.branchId}','${id}')" title="${s.expanded.has(id) ? "Hide" : "Show"} dot points" aria-label="Show or hide dot points" aria-expanded="${s.expanded.has(id)}"><span>▶</span></button>`}<b>${escapeHtml(c.title)}</b>
           ${x.priority ? `<span class="sg-pri">Priority</span>` : ""}
+          ${x.wasUsed ? `<span class="sg-tag warn">Already used</span>` : ""}
+          ${!x.priority && x.tier === 0 && !x.wasUsed ? `<span class="sg-tag">${escapeHtml(String(c.poolStatus).replace(/ Top Talent( Pool)?/i, ""))}</span>` : ""}
           ${candIsNew(c) ? `<span class="sg-tag new" title="First seen ${fmtDateOnly(c.created)}">New</span>` : ""}
           ${x.sectorHit ? `<span class="sg-tag">sector match</span>` : ""}
           ${x.stateUnknown ? `<span class="sg-tag warn">state unknown</span>` : ""}</div>
@@ -6509,6 +6515,7 @@ function renderSuggestions() {
     <div class="sg-head"><b>💡 Suggested candidates</b>
       <button type="button" class="sg-x" onclick="toggleSuggestions('${branch.branchId}')" title="Close" aria-label="Close suggestions">✕</button></div>
     <div class="sg-chips">${chips}</div>
+    <label class="sg-opt"><input type="checkbox" ${s.includeUsed ? "checked" : ""} onchange="setSuggestOption('includeUsed', this.checked)"> Also show people already used (listed last)</label>
     ${notes.map(n => `<div class="sg-note">${n}</div>`).join("")}
     ${allRows.length ? `<div class="sg-ai-bar">
       <button type="button" class="btn btn-sm ${ai ? "btn-ghost" : "btn-primary"}" ${s.aiBusy ? "disabled" : ""} onclick="runAiRank('${branch.branchId}')">${s.aiBusy ? "Ranking…" : ai ? "🔄 Re-rank with AI" : "✨ Rank with AI"}</button>
