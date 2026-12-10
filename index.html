@@ -380,6 +380,8 @@
   .sg-main{min-width:0;flex:1;}
   .sg-title{font-size:13.5px;}
   .sg-meta{font-size:11.5px;color:var(--ink-soft);margin-top:2px;}
+  .sg-x{background:none;border:0;width:24px;height:24px;border-radius:6px;cursor:pointer;color:var(--ink-soft);font-size:14px;line-height:1;padding:0;}
+  .sg-x:hover{background:var(--line);color:var(--ink);}
   .sg-chev{background:none;border:0;padding:0 6px 0 0;margin:0;cursor:pointer;color:var(--ink-soft);font-size:11px;line-height:1;vertical-align:middle;}
   .sg-chev span{display:inline-block;transition:transform .12s;}
   .sg-chev.open span{transform:rotate(90deg);}
@@ -6485,7 +6487,7 @@ function renderSuggestions() {
 
   box.innerHTML = `<div class="sg-panel">
     <div class="sg-head"><b>💡 Suggested candidates</b>
-      <button type="button" class="btn btn-ghost btn-sm" onclick="toggleSuggestions('${branch.branchId}')">Close</button></div>
+      <button type="button" class="sg-x" onclick="toggleSuggestions('${branch.branchId}')" title="Close" aria-label="Close suggestions">✕</button></div>
     <div class="sg-chips">${chips}</div>
     ${notes.map(n => `<div class="sg-note">${n}</div>`).join("")}
     ${allRows.length ? `<div class="sg-ai-bar">
