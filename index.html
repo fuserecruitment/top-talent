@@ -883,6 +883,7 @@
         <button class="sidebar-nav-btn" onclick="showCalendar()">📅 Calendar</button>
         <button class="sidebar-nav-btn" onclick="showMetricsOverview()">📊 Metrics</button>
         <button class="sidebar-nav-btn" onclick="showCandidatePool()">👥 Candidate Pool</button>
+        <button class="sidebar-nav-btn" onclick="showMapping()">🗂 Mapping</button>
       </div>
 
       <div id="sidebarCampaign"></div>
@@ -1996,6 +1997,7 @@ function renderCandidatePoolView() {
       ${pl.keptSaved ? `<div class="pool-note">${pl.keptSaved} existing candidate${pl.keptSaved === 1 ? "" : "s"} ha${pl.keptSaved === 1 ? "s" : "ve"} no dot points in this file, so their saved title and dot points are kept even with \"replace\" ticked.</div>` : ""}
       <div class="pool-note">${pl.noPromptDate} have no prompt date</div>
       <div class="pool-note" id="poolCoverage">${poolCoverageText()}</div>
+      ${unmappedNoteHtml(p)}
       <div class="metrics-table-wrap" style="margin:12px 0;">
         <table class="metrics-table"><thead><tr><th>Bullhorn ID</th><th>Title</th><th>State</th><th>Status</th><th>Prompt date</th><th></th></tr></thead>
         <tbody>${sample}</tbody></table>
@@ -2028,7 +2030,6 @@ function renderCandidatePoolView() {
     </div>
     <div class="card">${body}</div>
     ${usedPanelHtml()}
-    <div class="card">${mappingPanelHtml()}</div>
     <div class="card">${backfillPanelHtml()}</div>`;
   return wrap;
 }
@@ -2600,8 +2601,60 @@ function suggestOwnerMapping(owner, rows) {
   };
 }
 
+// Everyone the mapping guide should count: the active pool, plus anyone in a file that is waiting to be imported
+// (so a new consultant or category can be mapped before the import, not just after).
+function mappingSourceRows() {
+  const byId = new Map();
+  (state.allCandidates || []).filter(inActivePool).forEach(c => byId.set(String(c.id), { candidateId: String(c.id), owner: c.owner, categories: c.categories, state: c.state }));
+  if (state.poolImport && !state.poolImport.result) state.poolImport.rows.forEach(r => byId.set(String(r.candidateId), r));
+  return [...byId.values()];
+}
+
+// On the upload page: a short heads-up when the file has consultants or categories that aren't mapped yet.
+function unmappedNoteHtml(p) {
+  const owners = new Set(), cats = new Set();
+  p.rows.forEach(r => {
+    if (r.owner && !state.mappings.owner[r.owner]) owners.add(r.owner);
+    splitCategories(r.categories).forEach(c => { if (!state.mappings.category[c]) cats.add(c); });
+  });
+  if (!owners.size && !cats.size) return "";
+  const parts = [];
+  if (owners.size) parts.push(`${owners.size} consultant${owners.size === 1 ? "" : "s"}`);
+  if (cats.size) parts.push(`${cats.size} categor${cats.size === 1 ? "y" : "ies"}`);
+  return `<div class="pool-note" style="color:#a8650a;">⚠ ${parts.join(" and ")} in this file ${owners.size + cats.size === 1 ? "isn't" : "aren't"} in the mapping guide yet, so their state and industry may come through blank.
+    <button class="link-btn" onclick="showMapping()">Open Mapping</button> <span>(your file stays loaded)</span></div>`;
+}
+
+async function showMapping() {
+  await flushCandidateOrderIfDirty();
+  await flushBranchOrderIfDirty();
+  if (state.lockedBranchId) await releaseLock(state.lockedBranchId);
+  state.currentView = "mapping";
+  state.creatingCampaign = false;
+  state.selectedBranchId = null;
+  state.campaign = null;
+  state.branches = [];
+  document.getElementById("sidebarCampaign").innerHTML = "";
+  document.getElementById("sidebarBranches").innerHTML = "";
+  renderWorkspace();
+  await Promise.all([ensureCandidatesLoaded(), loadMappings()]);
+  if (state.currentView === "mapping") renderWorkspace();
+}
+
+function renderMappingView() {
+  const wrap = document.createElement("div");
+  const pending = state.poolImport && !state.poolImport.result ? state.poolImport : null;
+  wrap.innerHTML = `
+    <div class="branch-header">
+      <div class="branch-header-title">Mapping</div>
+      <div class="branch-header-sub">Which state and industry each consultant covers, and which planner industry each Bullhorn category belongs to. This fills in a candidate's state and industry when Bullhorn leaves them blank; it works on the saved pool, so a change takes effect straight away with no re-upload.${pending ? ` Includes the ${pending.rows.length} people in <b>${escapeHtml(pending.fileName)}</b>, which is waiting to be imported.` : ""}</div>
+    </div>
+    <div class="card">${mappingPanelHtml()}</div>`;
+  return wrap;
+}
+
 function mappingPanelHtml() {
-  const rows = state.poolImport ? state.poolImport.rows : [];
+  const rows = mappingSourceRows();
   const ownerCount = {}, catCount = {};
   rows.forEach(r => {
     if (r.owner) ownerCount[r.owner] = (ownerCount[r.owner] || 0) + 1;
@@ -2640,15 +2693,15 @@ function mappingPanelHtml() {
   const unsaved = _mapRows.owner.filter(r => !r.saved).length + _mapRows.category.filter(r => !r.saved).length;
   const empty = !ownerRows && !catRows;
   return `
-    <details class="insights-details" ${unsaved ? "open" : ""}>
+    <details class="insights-details" open>
       <summary>🗂 Mapping guide — consultants &amp; categories <span id="mapNeedCount" class="map-status">${unsaved ? `(${unsaved} need${unsaved === 1 ? "s" : ""} a look)` : ""}</span></summary>
-      <div class="pool-note" style="margin:6px 0 10px;">Fills in a candidate's state and industry when Bullhorn has left them blank (their own value always wins). New consultants and categories in an upload appear highlighted — pick their state and industry and save. Stored in the SharePoint "TT Mappings" list, so you can edit it there too.</div>
-      ${empty ? `<div class="pool-note">Upload an export to see the consultants and categories in it.</div>` : `
+      <div class="pool-note" style="margin:6px 0 10px;">Highlighted rows are new and still need a state and industry — pick them and save. A candidate's own value always wins. Stored in the SharePoint "TT Mappings" list, so you can edit it there too.</div>
+      ${empty ? `<div class="pool-note">No consultants or categories to map yet — import a Top Talent export first.</div>` : `
       <div style="display:flex;justify-content:space-between;align-items:center;margin:8px 0 4px;"><b style="font-size:13px;">Consultants (Bullhorn owner)</b>
         <button class="btn btn-ghost btn-sm" onclick="saveAllMappings()">Save all highlighted</button></div>
-      <div class="metrics-table-wrap"><table class="metrics-table map-table"><thead><tr><th>Consultant</th><th>In upload</th><th>State</th><th>Industry</th><th></th><th></th></tr></thead><tbody>${ownerRows}</tbody></table></div>
+      <div class="metrics-table-wrap"><table class="metrics-table map-table"><thead><tr><th>Consultant</th><th>People</th><th>State</th><th>Industry</th><th></th><th></th></tr></thead><tbody>${ownerRows}</tbody></table></div>
       <b style="font-size:13px;display:block;margin:16px 0 4px;">Categories → planner industry</b>
-      <div class="metrics-table-wrap"><table class="metrics-table map-table"><thead><tr><th>Bullhorn category</th><th>In upload</th><th>Industry</th><th></th><th></th></tr></thead><tbody>${catRows}</tbody></table></div>`}
+      <div class="metrics-table-wrap"><table class="metrics-table map-table"><thead><tr><th>Bullhorn category</th><th>People</th><th>Industry</th><th></th><th></th></tr></thead><tbody>${catRows}</tbody></table></div>`}
     </details>`;
 }
 
@@ -3246,6 +3299,11 @@ function renderWorkspace() {
 
   if (state.currentView === "candidatePool") {
     ws.appendChild(renderCandidatePoolView());
+    return;
+  }
+
+  if (state.currentView === "mapping") {
+    ws.appendChild(renderMappingView());
     return;
   }
 
