@@ -391,6 +391,7 @@
   .sg-blurb{font-size:12px;color:var(--ink-soft);margin-top:3px;overflow:hidden;text-overflow:ellipsis;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;}
   .sg-pri{display:inline-block;margin-left:6px;padding:1px 7px;border-radius:9px;background:#f5a623;color:#fff;font-size:10.5px;font-weight:700;}
   .sg-tag{display:inline-block;margin-left:6px;padding:1px 7px;border-radius:9px;background:#e3f3fb;color:#007bb0;font-size:10.5px;font-weight:600;}
+  .sg-tag.new{background:#e4f6e8;color:#1f7a3a;}
   .sg-tag.warn{background:#fdf0d8;color:#a8650a;}
   .sg-ai{margin-top:4px;font-size:12px;color:#5b3d8f;}
   .sg-ai-bar{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin:8px 0;}
@@ -2028,6 +2029,23 @@ function renderCandidatePoolView() {
 const USED_STATUS = "Used in Top Talent";
 const isUsedStatus = s => /^used/i.test(s || "");
 // In the pool and still available to use: not Used, and in the latest export.
+/* "NEW" TAG - c.created is the SharePoint item's Created date, i.e. the first time the
+   import saw this person (the getAllCandidates flow returns it as `created`). A person is
+   "new" for NEW_DAYS days. Safety: if a large share of the pool counts as new it's the
+   initial load, not fresh people, so nobody is tagged. Without the field nothing is tagged. */
+const NEW_DAYS = 14;
+let _newMemo = null;
+function newCutoffInfo() {
+  const list = state.allCandidates || [];
+  if (_newMemo && _newMemo.list === list && _newMemo.len === list.length) return _newMemo;
+  const cutoff = Date.now() - NEW_DAYS * 86400000;
+  const withDate = list.filter(c => c.created);
+  const fresh = withDate.filter(c => new Date(c.created).getTime() >= cutoff).length;
+  _newMemo = { list, len: list.length, cutoff, ok: withDate.length > 0 && fresh <= Math.max(25, withDate.length * 0.4) };
+  return _newMemo;
+}
+const candIsNew = c => { const i = newCutoffInfo(); return i.ok && !!c.created && new Date(c.created).getTime() >= i.cutoff; };
+
 const inActivePool = c => !!c.poolStatus && c.inLatestExport !== false && !isUsedStatus(c.poolStatus);
 
 // Priority/Queued people who already have a last-used date, i.e. should be Used.
@@ -6469,11 +6487,12 @@ function renderSuggestions() {
   const rowHtml = shown.map(x => {
     const c = x.c, id = String(c.id).replace(/[^\w-]/g, "");
     const used = c.lastUsedDate ? `Last used ${fmtDateOnly(c.lastUsedDate)}${c.lastUsedCampaign ? " (" + escapeHtml(c.lastUsedCampaign) + ")" : ""}` : "Never used";
-    const meta = [x.prof.state || "state unknown", c.city, x.cats.join(", "), c.promptDate ? "Prompt " + fmtDateOnly(c.promptDate) : "", used, "#" + id].filter(Boolean).map(v => escapeHtml(v)).join(" · ");
+    const meta = [x.prof.state || "state unknown", c.city, x.cats.join(", "), c.promptDate ? "Prompt " + fmtDateOnly(c.promptDate) : "", candIsNew(c) ? "Added " + fmtDateOnly(c.created) : "", used, "#" + id].filter(Boolean).map(v => escapeHtml(v)).join(" · ");
     return `<div class="sg-row">
       <div class="sg-main">
         <div class="sg-title">${blurbIsEmpty(c) ? "" : `<button type="button" class="sg-chev ${s.expanded.has(id) ? "open" : ""}" onclick="toggleSuggestionDots('${branch.branchId}','${id}')" title="${s.expanded.has(id) ? "Hide" : "Show"} dot points" aria-label="Show or hide dot points" aria-expanded="${s.expanded.has(id)}"><span>▶</span></button>`}<b>${escapeHtml(c.title)}</b>
           ${x.priority ? `<span class="sg-pri">Priority</span>` : ""}
+          ${candIsNew(c) ? `<span class="sg-tag new" title="First seen ${fmtDateOnly(c.created)}">New</span>` : ""}
           ${x.sectorHit ? `<span class="sg-tag">sector match</span>` : ""}
           ${x.stateUnknown ? `<span class="sg-tag warn">state unknown</span>` : ""}</div>
         <div class="sg-meta">${meta}</div>
