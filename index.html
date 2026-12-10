@@ -6326,18 +6326,21 @@ function computeSuggestions(branch, opts) {
     if (useIndustry && prof.industry && prof.industry !== campaignIndustry) continue;
     if (!target.any && prof.state && !target.states.includes(prof.state)) continue;
     const cats = splitCategories(c.categories);
+    // No category in Bullhorn: they can't be matched to the focus, so they're hidden unless asked for
+    // (the state and industry filters above still apply, so the consultant's mapping narrows them down).
+    const noCat = !!(spec && spec.cats.size && !cats.length);
     if (spec && spec.cats.size) {
-      if (!cats.length) { stats.noCategory++; continue; }
-      if (!cats.some(x => spec.cats.has(x))) continue;
+      if (noCat) { if (!opts.includeNoCategory) { stats.noCategory++; continue; } }
+      else if (!cats.some(x => spec.cats.has(x))) continue;
     }
     if (spec && spec.excludeSector && spec.excludeSector.test(c.sectors || "")) continue;
     if (!c.title || !candHasBlurb(c)) { stats.noBlurb++; continue; }
     const wasUsed = !!c.lastUsedDate || isUsedStatus(c.poolStatus);
     if (wasUsed && !opts.includeUsed) { stats.used++; continue; } // already sent in a campaign (should be Used; this catches a status that hasn't caught up)
     const sectorHit = [...(spec ? spec.sectors : []), ...segmentRes].some(r => r.test(c.sectors || ""));
-    rows.push({ c, prof, cats, sectorHit, wasUsed, stateUnknown: !target.any && !prof.state, priority: /^priority/i.test(c.poolStatus), tier: /^priority/i.test(c.poolStatus) ? 2 : /^queued/i.test(c.poolStatus) ? 1 : 0 });
+    rows.push({ c, prof, cats, sectorHit, wasUsed, noCat, stateUnknown: !target.any && !prof.state, priority: /^priority/i.test(c.poolStatus), tier: /^priority/i.test(c.poolStatus) ? 2 : /^queued/i.test(c.poolStatus) ? 1 : 0 });
   }
-  rows.sort((a, z) => (a.wasUsed - z.wasUsed) || (a.stateUnknown - z.stateUnknown) || (z.tier - a.tier) || (z.sectorHit - a.sectorHit)
+  rows.sort((a, z) => (a.wasUsed - z.wasUsed) || (a.noCat - z.noCat) || (a.stateUnknown - z.stateUnknown) || (z.tier - a.tier) || (z.sectorHit - a.sectorHit)
     || String(z.c.promptDate || "").localeCompare(String(a.c.promptDate || "")) || String(a.c.id).localeCompare(String(z.c.id)));
   return { rows, stats, target, spec, focus, focusPair, useIndustry, campaignIndustry };
 }
@@ -6365,7 +6368,7 @@ function setSuggestOption(key, value) {
   if (!state.suggest) return;
   state.suggest[key] = value;
   if (key !== "limit") state.suggest.limit = SUGGEST_PAGE;
-  if (key === "includeUsed") state.suggest.ai = null; // the list changed, so an earlier AI order no longer applies
+  if (key === "includeUsed" || key === "includeNoCategory") state.suggest.ai = null; // the list changed, so an earlier AI order no longer applies
   renderSuggestions();
 }
 
@@ -6522,6 +6525,7 @@ function renderSuggestions() {
         <div class="sg-title">${blurbIsEmpty(c) ? "" : `<button type="button" class="sg-chev ${s.expanded.has(id) ? "open" : ""}" onclick="toggleSuggestionDots('${branch.branchId}','${id}')" title="${s.expanded.has(id) ? "Hide" : "Show"} dot points" aria-label="Show or hide dot points" aria-expanded="${s.expanded.has(id)}"><span>▶</span></button>`}<b>${escapeHtml(c.title)}</b>
           ${x.priority ? `<span class="sg-pri">Priority</span>` : ""}
           ${x.wasUsed ? `<span class="sg-tag warn">Already used</span>` : ""}
+          ${x.noCat ? `<span class="sg-tag warn">No category</span>` : ""}
           ${!x.priority && x.tier === 0 && !x.wasUsed ? `<span class="sg-tag">${escapeHtml(String(c.poolStatus).replace(/ Top Talent( Pool)?/i, ""))}</span>` : ""}
           ${candIsNew(c) ? `<span class="sg-tag new" title="First seen ${fmtDateOnly(c.created)}">New</span>` : ""}
           ${x.sectorHit ? `<span class="sg-tag">sector match</span>` : ""}
@@ -6540,6 +6544,7 @@ function renderSuggestions() {
       <button type="button" class="sg-x" onclick="toggleSuggestions('${branch.branchId}')" title="Close" aria-label="Close suggestions">✕</button></div>
     <div class="sg-chips">${chips}</div>
     <label class="sg-opt"><input type="checkbox" ${s.includeUsed ? "checked" : ""} onchange="setSuggestOption('includeUsed', this.checked)"> Also show people already used (listed last)</label>
+    ${r.spec && r.spec.cats.size ? `<label class="sg-opt"><input type="checkbox" ${s.includeNoCategory ? "checked" : ""} onchange="setSuggestOption('includeNoCategory', this.checked)"> Also show people with no category${s.includeNoCategory ? "" : ` (${r.stats.noCategory})`} — can't be matched to this email's focus</label>` : ""}
     ${notes.map(n => `<div class="sg-note">${n}</div>`).join("")}
     ${allRows.length ? `<div class="sg-ai-bar">
       <button type="button" class="btn btn-sm ${ai ? "btn-ghost" : "btn-primary"}" ${s.aiBusy ? "disabled" : ""} onclick="runAiRank('${branch.branchId}')">${s.aiBusy ? "Ranking…" : ai ? "🔄 Re-rank with AI" : "✨ Rank with AI"}</button>
