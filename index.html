@@ -380,6 +380,12 @@
   .sg-main{min-width:0;flex:1;}
   .sg-title{font-size:13.5px;}
   .sg-meta{font-size:11.5px;color:var(--ink-soft);margin-top:2px;}
+  .sg-chev{background:none;border:0;padding:0 6px 0 0;margin:0;cursor:pointer;color:var(--ink-soft);font-size:11px;line-height:1;vertical-align:middle;}
+  .sg-chev span{display:inline-block;transition:transform .12s;}
+  .sg-chev.open span{transform:rotate(90deg);}
+  .sg-chev:hover{color:var(--accent);}
+  .sg-dots{margin:6px 0 2px 18px;padding:0;font-size:12.5px;line-height:1.45;color:var(--ink);}
+  .sg-dots li{margin-bottom:3px;}
   .sg-blurb{font-size:12px;color:var(--ink-soft);margin-top:3px;overflow:hidden;text-overflow:ellipsis;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;}
   .sg-pri{display:inline-block;margin-left:6px;padding:1px 7px;border-radius:9px;background:#f5a623;color:#fff;font-size:10.5px;font-weight:700;}
   .sg-tag{display:inline-block;margin-left:6px;padding:1px 7px;border-radius:9px;background:#e3f3fb;color:#007bb0;font-size:10.5px;font-weight:600;}
@@ -6286,9 +6292,10 @@ async function fetchSiblingCandidates() {
 
 async function toggleSuggestions(branchId) {
   if (!state.suggest || state.suggest.branchId !== branchId) {
-    state.suggest = { branchId, open: false, week: 1, limit: SUGGEST_PAGE };
+    state.suggest = { branchId, open: false, week: 1, limit: SUGGEST_PAGE, expanded: new Set() };
   }
   const s = state.suggest;
+  if (!s.expanded) s.expanded = new Set();
   s.open = !s.open;
   const box = document.getElementById(`suggestPanel-${branchId}`);
   if (!s.open) { if (box) box.innerHTML = ""; return; }
@@ -6463,15 +6470,14 @@ function renderSuggestions() {
     const meta = [x.prof.state || "state unknown", c.city, x.cats.join(", "), c.promptDate ? "Prompt " + fmtDateOnly(c.promptDate) : "", used, "#" + id].filter(Boolean).map(v => escapeHtml(v)).join(" · ");
     return `<div class="sg-row">
       <div class="sg-main">
-        <div class="sg-title"><b>${escapeHtml(c.title)}</b>
+        <div class="sg-title">${blurbIsEmpty(c) ? "" : `<button type="button" class="sg-chev ${s.expanded.has(id) ? "open" : ""}" onclick="toggleSuggestionDots('${branch.branchId}','${id}')" title="${s.expanded.has(id) ? "Hide" : "Show"} dot points" aria-label="Show or hide dot points" aria-expanded="${s.expanded.has(id)}"><span>▶</span></button>`}<b>${escapeHtml(c.title)}</b>
           ${x.priority ? `<span class="sg-pri">Priority</span>` : ""}
           ${x.sectorHit ? `<span class="sg-tag">sector match</span>` : ""}
           ${x.stateUnknown ? `<span class="sg-tag warn">state unknown</span>` : ""}</div>
         <div class="sg-meta">${meta}</div>
         ${x.ai ? `<div class="sg-ai">✨ ${x.ai.score !== null ? x.ai.score + "/100 — " : ""}${escapeHtml(x.ai.reason)}</div>` : ""}
         ${blurbIsEmpty(c) ? `<div class="sg-ai" style="color:#a8650a;">No dot points yet — add them in Bullhorn first</div>`
-          : needsBlurb(c) ? `<button type="button" class="link-btn" onclick="showSuggestionBlurbs('${branch.branchId}','${id}')">Show dot points</button>`
-          : `<div class="sg-blurb">${escapeHtml(blurbPreview(c.blurb))}</div>`}
+          : s.expanded.has(id) && !needsBlurb(c) ? blurbBulletsHtml(c.blurb) : ""}
       </div>
       <button type="button" class="btn btn-accent btn-sm" ${blurbIsEmpty(c) ? "disabled" : ""} onclick="addSuggestedCandidate('${branch.branchId}','${id}')">+ Add</button>
     </div>`;
@@ -6488,24 +6494,50 @@ function renderSuggestions() {
       <span class="sg-note" style="margin:0;">${ai ? `The AI ranked the top ${ai.considered} by fit with this email — it's a second opinion, so check before adding.` : `The AI reads the top ${Math.min(AI_POOL, allRows.length)} and ranks them by fit with this email's focus.`}</span>
     </div>` : ""}
     <div class="sg-count"><span style="color:var(--ink);"><b>${allRows.length}</b> suggestion${allRows.length === 1 ? "" : "s"}</span>
-      ${shown.filter(x => needsBlurb(x.c)).length > 1 ? `<button type="button" class="link-btn" onclick="showSuggestionBlurbs('${branch.branchId}')">Show dot points for all ${shown.filter(x => needsBlurb(x.c)).length}</button>` : ""}</div>
+      ${shown.length > 1 ? `<button type="button" class="link-btn" onclick="toggleAllSuggestionDots('${branch.branchId}')">${shown.every(x => blurbIsEmpty(x.c) || s.expanded.has(String(x.c.id).replace(/[^\w-]/g, ""))) ? "Hide all dot points" : "Show all dot points"}</button>` : ""}</div>
     ${hidden.length ? `<div class="sg-note" style="margin:0 0 4px;">Hidden: ${hidden.join(" · ")}</div>` : ""}
     ${rowHtml || `<div class="sg-note">Nobody in the pool matches this email right now.</div>`}
     ${allRows.length > shown.length ? `<button type="button" class="btn btn-ghost btn-sm" onclick="setSuggestOption('limit', ${s.limit + SUGGEST_PAGE})">Show ${Math.min(SUGGEST_PAGE, allRows.length - shown.length)} more</button>` : ""}
   </div>`;
 }
 
-// One person's dot points (id given) or every shown suggestion's.
-async function showSuggestionBlurbs(branchId, candidateId) {
+// Dot points as a plain bulleted list (text only), for the expanded view of a suggestion.
+function blurbBulletsHtml(html) {
+  const tmp = document.createElement("div");
+  tmp.innerHTML = html || "";
+  const items = [...tmp.querySelectorAll("li")].map(li => li.textContent.trim()).filter(Boolean);
+  if (!items.length) return `<div class="sg-blurb" style="-webkit-line-clamp:unset;">${escapeHtml(tmp.textContent.trim())}</div>`;
+  return `<ul class="sg-dots">${items.map(t => `<li>${escapeHtml(t)}</li>`).join("")}</ul>`;
+}
+
+// The arrow on a suggestion: opens/closes its dot points, loading them first if needed.
+async function toggleSuggestionDots(branchId, candidateId) {
   const s = state.suggest;
-  let ids;
-  if (candidateId) ids = [candidateId];
-  else {
-    const branch = state.branches.find(b => b.branchId === branchId);
-    ids = branch ? orderedSuggestionRows(computeSuggestions(branch, s), s, branch).slice(0, s.limit).map(x => String(x.c.id)) : [];
+  if (!s) return;
+  if (!s.expanded) s.expanded = new Set();
+  if (s.expanded.has(candidateId)) { s.expanded.delete(candidateId); renderSuggestions(); return; }
+  const c = state.allCandidates.find(x => String(x.id).replace(/[^\w-]/g, "") === candidateId);
+  if (c && needsBlurb(c)) {
+    const ok = await withLoading("Loading dot points…", () => ensureBlurbs([String(c.id)]));
+    if (!ok) { toast("Couldn't load their dot points — try again", "error"); return; }
   }
-  const ok = await withLoading("Loading dot points…", () => ensureBlurbs(ids));
+  s.expanded.add(candidateId);
+  renderSuggestions();
+}
+
+// "Show all dot points" / "Hide all dot points" for the suggestions currently listed.
+async function toggleAllSuggestionDots(branchId) {
+  const s = state.suggest;
+  const branch = state.branches.find(b => b.branchId === branchId);
+  if (!s || !branch) return;
+  if (!s.expanded) s.expanded = new Set();
+  const rows = orderedSuggestionRows(computeSuggestions(branch, s), s, branch).slice(0, s.limit);
+  const key = x => String(x.c.id).replace(/[^\w-]/g, "");
+  const all = rows.every(x => blurbIsEmpty(x.c) || s.expanded.has(key(x)));
+  if (all) { s.expanded.clear(); renderSuggestions(); return; }
+  const ok = await withLoading("Loading dot points…", () => ensureBlurbs(rows.map(x => String(x.c.id))));
   if (!ok) toast("Couldn't load some dot points — try again", "error");
+  rows.forEach(x => { if (!needsBlurb(x.c) && !blurbIsEmpty(x.c)) s.expanded.add(key(x)); });
   renderSuggestions();
 }
 
