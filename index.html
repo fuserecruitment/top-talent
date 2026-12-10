@@ -703,8 +703,7 @@
   .preview-from-subject .pfs-subject{font-size:15px;font-weight:600;color:var(--ink);}
   .preview-copy-row{display:flex;align-items:flex-start;gap:10px;margin-bottom:16px;}
   .preview-copy-row .preview-section-text{flex:1;font-size:14px;line-height:1.7;}
-  .preview-section-text ul{margin:0 0 0 18px;}
-  .copy-btn{
+  .preview-section-text ul{margin:0 0 0 18px;}  .copy-btn{
     flex-shrink:0;width:30px;height:30px;border:1.5px solid var(--line);background:#fff;
     border-radius:6px;cursor:pointer;font-size:14px;color:var(--ink-soft);
   }
@@ -4001,6 +4000,18 @@ const LINK_MD_RE = /\[([^\[\]\n]+)\]\(((?:https?:\/\/|mailto:)[^\s)"']+)\)/g;
 // Plain text (with [words](url)) -> safe HTML, newlines -> <br>.
 function linkifyHtml(text) {
   return escapeHtml(text || "").replace(LINK_MD_RE, (m, label, url) => `<a href="${url}">${label}</a>`).replace(/\n/g, "<br>");
+}
+
+// Same, but for the copied email: each paragraph (text separated by a blank
+// line) becomes its own <p>, with a real empty paragraph between them. A
+// blank line inside one <p> (just <br><br>) gets collapsed by Outlook /
+// Bullhorn on paste, which is what made the spaces between paragraphs vanish.
+function paragraphsHtml(text) {
+  return String(text || "").replace(/\r\n?/g, "\n").split(/\n[ \t]*\n+/)
+    .map(p => p.replace(/^\n+|\n+$/g, ""))
+    .filter(p => p.trim() !== "")
+    .map(p => `<p>${linkifyHtml(p)}</p>`)
+    .join("<p>&nbsp;</p>");
 }
 
 function normalizeLinkUrl(raw) {
@@ -7505,9 +7516,9 @@ function renderPreviewInto(container, branchId) {
   // What actually gets copied for the combined block — greeting and sign-off
   // stripped out, since those are handled separately (merge tags / signature
   // block) rather than being pasted as literal text.
-  const introForCopy = linkifyHtml(stripGreetingLine(intro));
-  const outroForCopy = linkifyHtml(stripSignoffLine(outro));
-  const mainCopyHtml = `${introForCopy ? `<p>${introForCopy}</p><p>&nbsp;</p>` : ""}${candidatesHtmlForCopy}${outroForCopy ? `<p>${outroForCopy}</p>` : ""}`;
+  const introForCopy = paragraphsHtml(stripGreetingLine(intro));
+  const outroForCopy = paragraphsHtml(stripSignoffLine(outro));
+  const mainCopyHtml = `${introForCopy ? `${introForCopy}<p>&nbsp;</p>` : ""}${candidatesHtmlForCopy}${outroForCopy}`;
 
   const { variants } = parseAbTest(branch);
 
@@ -7572,7 +7583,15 @@ async function copyPreviewSection(branchId, section, btnEl) {
   if (!el) return;
   try {
     if (section === "Main") {
-      const html = el.innerHTML, plain = el.innerText;
+      const html = el.innerHTML;
+      // The source block is display:none, where innerText drops all line
+      // breaks, so measure a visible off-screen copy for the plain-text version.
+      const tmp = document.createElement("div");
+      tmp.style.cssText = "position:absolute;left:-9999px;top:0;width:700px;white-space:normal;";
+      tmp.innerHTML = html;
+      document.body.appendChild(tmp);
+      const plain = tmp.innerText.replace(/ /g, " ").replace(/\n(?:[ \t]*\n){2,}/g, "\n\n");
+      tmp.remove();
       if (navigator.clipboard && window.ClipboardItem) {
         await navigator.clipboard.write([new ClipboardItem({
           "text/html": new Blob([html], { type: "text/html" }),
