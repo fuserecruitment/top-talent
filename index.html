@@ -2742,15 +2742,18 @@ async function loadCampaign(campaignId) {
     state.suggest = null;
     state.industry = (data.campaign.Industry && data.campaign.Industry.Value) || null;
 
-    try {
-      const roleData = await callFlow(FLOW_URLS.getRoleTitles, { industry: state.industry });
-      state.roleTitles = roleData.titles || [];
-    } catch (e) { state.roleTitles = []; }
-    renderRoleTitlesDatalist();
+    // Role-title suggestions only feed a dropdown, so they load in the background instead of delaying the campaign.
+    const industryAtLoad = state.industry;
+    callFlow(FLOW_URLS.getRoleTitles, { industry: industryAtLoad })
+      .then(roleData => { if (state.industry === industryAtLoad) state.roleTitles = roleData.titles || []; })
+      .catch(() => { if (state.industry === industryAtLoad) state.roleTitles = []; })
+      .finally(renderRoleTitlesDatalist);
 
     // The work-number field only appears once the flows return it (SharePoint column + flow updated).
     if ((data.branches || []).some(b => "senderWorkPhone" in b)) state.workPhoneSupported = true;
-    state.branches = (data.branches || []).map(b => ({
+    // Sorted here as well as in the flow: the flow may build the list out of order (parallel loop).
+    // Array.sort is stable, so emails that share a sort order keep the order they arrived in.
+    state.branches = [...(data.branches || [])].sort((a, z) => (a.sortOrder == null ? 0 : a.sortOrder) - (z.sortOrder == null ? 0 : z.sortOrder)).map(b => ({
       branchId: b.branchId,
       name: b.name,
       subjectLine: b.subjectLine,
