@@ -1856,21 +1856,31 @@ function parseBullhornExport(text) {
 
 // Work out what actually needs sending: everything new, known candidates whose
 // pool details changed, and known pool members missing from this export.
-function buildPoolPlan(rows, overwrite, dropMode) {
+function buildPoolPlan(rows, overwrite, dropMode, include) {
   const known = new Map(state.allCandidates.map(c => [String(c.id), c]));
   const inFile = new Set(rows.map(r => r.candidateId));
   const send = [];
-  let isNew = 0, existing = 0, unchanged = 0;
+  let isNew = 0, existing = 0, unchanged = 0, keptSaved = 0;
+  const noDotsList = []; // new people whose export row has no dot points: skipped unless the user ticks them
+  const hasNoDots = r => !plainDotPoints(r.blurb, 5);
   for (const r of rows) {
     const k = known.get(r.candidateId);
-    if (!k) { isNew++; send.push({ ...r, mode: "upsert", writeContent: true }); continue; }
+    if (!k) {
+      isNew++;
+      if (hasNoDots(r)) { noDotsList.push(r); if (!(include && include.has(r.candidateId))) continue; }
+      send.push({ ...r, mode: "upsert", writeContent: true });
+      continue;
+    }
     existing++;
     // Used is set in the planner; Bullhorn still says Priority/Queued, so keep Used.
     const status = (isUsedStatus(k.poolStatus) && /^(priority|queued)/i.test(r.poolStatus)) ? k.poolStatus : r.poolStatus;
     const same = (k.poolStatus || "") === status && (k.promptDate || "").slice(0, 10) === r.promptDate
       && (k.owner || "") === r.owner && (k.state || "") === r.state && k.inLatestExport === true;
     if (same && !overwrite) { unchanged++; continue; }
-    send.push({ ...r, poolStatus: status, mode: "upsert", writeContent: !!overwrite });
+    // "replace title and blurb" must never wipe saved text with an empty export row
+    const writeContent = !!overwrite && !hasNoDots(r);
+    if (overwrite && !writeContent) keptSaved++;
+    send.push({ ...r, poolStatus: status, mode: "upsert", writeContent });
   }
   // "full": anyone in the pool who isn't in the file is dropped. "states": only people from the
   // states the file contains (for exports split by state). "none": nobody (any other partial file).
@@ -1880,7 +1890,8 @@ function buildPoolPlan(rows, overwrite, dropMode) {
   dropped.forEach(c => send.push({ mode: "markMissing", candidateId: String(c.id) }));
   const count = fn => rows.filter(fn).length;
   return {
-    send, isNew, existing, unchanged, dropped: dropped.length,
+    send, isNew, existing, unchanged, dropped: dropped.length, noDotsList, keptSaved,
+    skippedNoDots: noDotsList.filter(r => !(include && include.has(r.candidateId))).length,
     noDotPoints: count(r => !r.currentTitle),
     noState: count(r => !r.state),
     noPromptDate: count(r => !r.promptDate),
@@ -1903,7 +1914,7 @@ async function showCandidatePool() {
   // Compare the upload against what's already stored, so refresh that first.
   await Promise.all([loadAllCandidates(), loadMappings()]);
   const p = state.poolImport;
-  if (p && !p.running && !p.result) p.plan = buildPoolPlan(p.rows, p.overwrite, p.dropMode);
+  if (p && !p.running && !p.result) p.plan = buildPoolPlan(p.rows, p.overwrite, p.dropMode, p.include);
   if (state.currentView === "candidatePool") renderWorkspace();
 }
 
@@ -1942,7 +1953,8 @@ function renderCandidatePoolView() {
       </div>
       <div class="pool-note">Status — ${statusText}</div>
       ${p.duplicates ? `<div class="pool-note">${p.duplicates} duplicate ID row${p.duplicates === 1 ? "" : "s"} in the file ignored.</div>` : ""}
-      ${pl.noDotPoints ? `<div class="pool-note">⚠ ${pl.noDotPoints} candidate${pl.noDotPoints === 1 ? " has" : "s have"} no dot points yet — they'll be added with a blank title and blurb.</div>` : ""}
+      ${noDotsBlockHtml(p)}
+      ${pl.keptSaved ? `<div class="pool-note">${pl.keptSaved} existing candidate${pl.keptSaved === 1 ? "" : "s"} ha${pl.keptSaved === 1 ? "s" : "ve"} no dot points in this file, so their saved title and dot points are kept even with \"replace\" ticked.</div>` : ""}
       <div class="pool-note">${pl.noPromptDate} have no prompt date</div>
       <div class="pool-note" id="poolCoverage">${poolCoverageText()}</div>
       <div class="metrics-table-wrap" style="margin:12px 0;">
@@ -2078,7 +2090,7 @@ async function handlePoolFile(file) {
       throw new Error("Couldn't load the existing candidates to compare against, so this upload can't be checked safely. Try again in a minute.");
     }
     const dropMode = defaultDropMode(rows.length);
-    state.poolImport = { fileName: file.name, rows, duplicates, overwrite: false, dropMode, autoDropMode: dropMode === "none", running: false, result: null, plan: buildPoolPlan(rows, false, dropMode) };
+    state.poolImport = { fileName: file.name, rows, duplicates, overwrite: false, dropMode, autoDropMode: dropMode === "none", include: new Set(), running: false, result: null, plan: buildPoolPlan(rows, false, dropMode, new Set()) };
   } catch (err) {
     toast(err.message, "error");
     return;
@@ -2094,14 +2106,44 @@ function clearPoolImport() {
 function setPoolOverwrite(on) {
   const p = state.poolImport;
   p.overwrite = on;
-  p.plan = buildPoolPlan(p.rows, on, p.dropMode);
+  p.plan = buildPoolPlan(p.rows, on, p.dropMode, p.include);
   renderWorkspace();
+}
+
+function togglePoolNoDots(id, on) {
+  const p = state.poolImport;
+  if (on) p.include.add(id); else p.include.delete(id);
+  p.plan = buildPoolPlan(p.rows, p.overwrite, p.dropMode, p.include);
+  renderWorkspace();
+}
+function setAllPoolNoDots(on) {
+  const p = state.poolImport;
+  p.include = new Set(on ? p.plan.noDotsList.map(r => r.candidateId) : []);
+  p.plan = buildPoolPlan(p.rows, p.overwrite, p.dropMode, p.include);
+  renderWorkspace();
+}
+
+// New candidates with no dot points: listed with a tick box each, unticked (skipped) by default.
+function noDotsBlockHtml(p) {
+  const list = p.plan.noDotsList;
+  if (!list.length) return "";
+  const rowsHtml = list.map(r => `<tr>
+    <td><input type="checkbox" ${p.include.has(r.candidateId) ? "checked" : ""} ${p.running ? "disabled" : ""} onchange="togglePoolNoDots('${escapeHtml(r.candidateId)}', this.checked)"></td>
+    <td>${escapeHtml(r.candidateId)}</td><td>${escapeHtml(r.currentTitle || "— no title —")}</td><td>${escapeHtml(r.state || "—")}</td><td>${escapeHtml(r.poolStatus)}</td></tr>`).join("");
+  return `<div class="card" style="margin:12px 0;border-color:#e8c47a;">
+    <div class="pool-note" style="color:#a8650a;"><b>⚠ ${list.length} new candidate${list.length === 1 ? " has" : "s have"} no dot points in this file.</b>
+      They're <b>skipped</b> unless you tick them, and will come in on a later export once Bullhorn has their dot points. If you import one anyway, it shows as "no dot points yet" and can't be added to an email until it has them.</div>
+    <div style="margin:6px 0;"><button class="btn btn-ghost btn-sm" ${p.running ? "disabled" : ""} onclick="setAllPoolNoDots(true)">Tick all</button>
+      <button class="btn btn-ghost btn-sm" ${p.running ? "disabled" : ""} onclick="setAllPoolNoDots(false)">Untick all</button>
+      <span class="pool-note">${list.length - p.plan.skippedNoDots} of ${list.length} ticked</span></div>
+    <div class="metrics-table-wrap" style="max-height:240px;overflow:auto;"><table class="metrics-table"><thead><tr><th>Import</th><th>Bullhorn ID</th><th>Title</th><th>State</th><th>Status</th></tr></thead><tbody>${rowsHtml}</tbody></table></div>
+  </div>`;
 }
 
 function setPoolDropMode(mode) {
   const p = state.poolImport;
   p.dropMode = mode;
-  p.plan = buildPoolPlan(p.rows, p.overwrite, mode);
+  p.plan = buildPoolPlan(p.rows, p.overwrite, mode, p.include);
   renderWorkspace();
 }
 
