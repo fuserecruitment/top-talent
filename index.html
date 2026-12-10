@@ -207,7 +207,7 @@
   .review-comment input[type=checkbox]{margin-top:2px;width:auto;}
   .review-comment-body{flex:1;min-width:0;}
   .review-comment-meta{font-size:10.5px;color:var(--ink-soft);margin-top:3px;}
-  .top-titles-wrap{margin-bottom:14px;}
+  .top-titles-wrap{margin-bottom:0;}
   .top-titles-wrap summary{cursor:pointer;font-size:12px;font-weight:700;text-transform:uppercase;letter-spacing:.04em;color:var(--ink-soft);}
   .top-titles{display:flex;flex-wrap:wrap;gap:6px;}
   .top-title-chip{
@@ -352,15 +352,31 @@
   .branch-nav-item .bn-name{padding-right:22px;}
   .branch-nav-item .open-badge{position:absolute;right:8px;top:9px;margin-left:0;}
   .open-badge{display:inline-flex;align-items:center;justify-content:center;min-width:16px;height:16px;padding:0 5px;margin-left:8px;border-radius:8px;background:#f5a623;color:#fff;font-size:10px;font-weight:700;line-height:1;vertical-align:middle;}
-  .sg-panel{margin-top:12px;background:var(--paper);}
-  .sg-head{display:flex;justify-content:space-between;align-items:center;margin-bottom:6px;}
-  .sg-chips{font-size:12px;color:var(--ink-soft);margin-bottom:8px;}
+  .sg-panel{margin-top:12px;background:var(--paper);border:1px solid var(--line);border-radius:8px;padding:12px 14px;}
+  .sub-panel{margin-top:12px;background:var(--paper);border:1px solid var(--line);border-radius:8px;padding:12px 14px;}
+  .cand-toolbar{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-top:10px;}
+  .cand-toolbar .spacer{flex:1;}
+  .cands-head{display:flex;justify-content:space-between;align-items:center;margin:2px 0 8px;}
+  .cands-head b{font-size:13.5px;}
+  .link-btn{background:none;border:0;padding:0;color:var(--accent);font:inherit;font-size:12px;font-weight:600;cursor:pointer;text-decoration:underline;}
+  .link-btn:hover{opacity:.75;}
+  .link-btn:disabled{color:var(--ink-soft);cursor:default;text-decoration:none;}
+  .candidate-row .cand-chev{display:inline-block;width:14px;color:var(--ink-soft);font-size:11px;transition:transform .12s;}
+  .candidate-row:not(.collapsed) .cand-chev{transform:rotate(90deg);}
+  .candidate-row .candidate-row-head{cursor:pointer;margin-bottom:0;}
+  .candidate-row:not(.collapsed) .candidate-row-head{margin-bottom:10px;}
+  .candidate-row.collapsed{padding:9px 14px;margin-bottom:6px;}
+  .candidate-row.collapsed .cand-body{display:none;}
+  .candidate-row:not(.collapsed) .cand-preview{display:none;}
+  .cand-preview{font-size:12px;color:var(--ink-soft);margin:3px 0 0 22px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}
+  .sg-head{display:flex;justify-content:space-between;align-items:center;margin-bottom:4px;}
+  .sg-chips{font-size:12px;color:var(--ink-soft);margin-bottom:6px;}
   .sg-weeks{display:flex;gap:8px;flex-wrap:wrap;margin-bottom:8px;}
   .sg-recent{display:flex;align-items:center;gap:6px;font-size:12.5px;margin:4px 0;text-transform:none;letter-spacing:0;}
   .sg-note{font-size:12px;color:var(--ink-soft);margin:4px 0;}
-  .sg-count{font-size:12.5px;margin:8px 0;}
+  .sg-count{font-size:12.5px;margin:6px 0 2px;display:flex;align-items:baseline;gap:10px;flex-wrap:wrap;}
   .sg-count span{color:var(--ink-soft);}
-  .sg-row{display:flex;gap:12px;align-items:flex-start;justify-content:space-between;padding:10px 0;border-top:1px solid var(--line);}
+  .sg-row{display:flex;gap:12px;align-items:flex-start;justify-content:space-between;padding:9px 0;border-top:1px solid var(--line);}
   .sg-main{min-width:0;flex:1;}
   .sg-title{font-size:13.5px;}
   .sg-meta{font-size:11.5px;color:var(--ink-soft);margin-top:2px;}
@@ -997,6 +1013,7 @@ let state = {
   calendarMonth: new Date(new Date().getFullYear(), new Date().getMonth(), 1),
   branchOrderDirty: false,          // true if branches were reordered but not yet saved
   candidateOrderDirtyBranchId: null, // set to a branchId if that branch's candidates were reordered but not yet saved
+  workPhoneSupported: true,  // the Senders and email flows carry the work number now (was only learned after opening a campaign, so early-session saves dropped it)
   hasUnsavedChanges: false, // true if any field was edited since the last successful save
   reviewCommentsCache: { branchId: null, comments: [] }, // cached so filter switches don't refetch
   reviewFilter: "all" // "all" | "open" | "resolved" — Review tab's comment filter
@@ -4080,6 +4097,15 @@ function refreshSenderDefaultRows() {
   document.querySelectorAll('[id^="senderDefault-"]').forEach(el => { el.innerHTML = senderDefaultRowHtml(el.id.slice("senderDefault-".length)); });
 }
 
+// The email's Work field, or - when that field isn't on screen - the saved sender's work number,
+// so saving a sender/default can never blank a number just because the box wasn't there.
+function workFieldValue(branchId, email) {
+  const el = document.getElementById(`branchSenderWork-${branchId}`);
+  if (el) return el.value;
+  const saved = (state.senders || []).find(x => x.email.toLowerCase() === (email || "").toLowerCase());
+  return saved ? saved.workPhone : "";
+}
+
 // Writes one sender (by email) to the shared list and mirrors it in state.senders.
 async function writeSender(sd) {
   await callFlow(FLOW_URLS.saveSender, sd);
@@ -4091,7 +4117,7 @@ async function setSenderDefault(branchId, clear) {
   if (!branch) return;
   const val = id => { const el = document.getElementById(`${id}-${branchId}`); return el ? el.value : ""; };
   const key = defaultKey(state.industry, branch.name);
-  const target = normSender({ name: val("branchSender"), position: val("branchSenderTitle"), email: val("branchSenderEmail"), mobile: val("branchSenderPhone"), workPhone: val("branchSenderWork") });
+  const target = normSender({ name: val("branchSender"), position: val("branchSenderTitle"), email: val("branchSenderEmail"), mobile: val("branchSenderPhone"), workPhone: workFieldValue(branchId, val("branchSenderEmail")) });
   if (!clear && (!target.name || target.name.startsWith("%") || !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(target.email))) {
     toast("Pick or fill in a named sender first (a default has to be a real person)", "error");
     return;
@@ -4145,7 +4171,7 @@ function pickSender(branchId) {
 
 async function saveSenderFromFields(branchId) {
   const val = id => { const el = document.getElementById(`${id}-${branchId}`); return el ? el.value : ""; };
-  const s = normSender({ name: val("branchSender"), position: val("branchSenderTitle"), email: val("branchSenderEmail"), mobile: val("branchSenderPhone"), workPhone: val("branchSenderWork") });
+  const s = normSender({ name: val("branchSender"), position: val("branchSenderTitle"), email: val("branchSenderEmail"), mobile: val("branchSenderPhone"), workPhone: workFieldValue(branchId, val("branchSenderEmail")) });
   if (!s.name || s.name.startsWith("%") || !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(s.email)) {
     toast("Add the sender's name and a valid email first", "error");
     return;
@@ -4506,14 +4532,16 @@ function renderComposeTab(branch, isDenied) {
     </div>
 
     <div class="card">
-      ${isDenied ? "" : renderTopTitlesHtml(branch.branchId)}
       <div class="candidates-list" id="candidatesList-${branch.branchId}"></div>
       ${isDenied ? "" : `
-      <button class="btn btn-ghost btn-sm" onclick="showNewCandidateForm('${branch.branchId}')">+ Add Candidate</button>
-      <button class="btn btn-ghost btn-sm" onclick="showBulkPasteModal('${branch.branchId}')" style="margin-left:8px;">📋 Paste Shortlist</button>
-      <button class="btn btn-ghost btn-sm" onclick="toggleSuggestions('${branch.branchId}')" style="margin-left:8px;">💡 Suggest candidates</button>
+      <div class="cand-toolbar">
+        <button class="btn btn-primary btn-sm" onclick="toggleSuggestions('${branch.branchId}')">💡 Suggest candidates</button>
+        <button class="btn btn-ghost btn-sm" onclick="showNewCandidateForm('${branch.branchId}')">+ Add candidate</button>
+        <button class="btn btn-ghost btn-sm" onclick="showBulkPasteModal('${branch.branchId}')">📋 Paste shortlist</button>
+      </div>
       <div id="suggestPanel-${branch.branchId}"></div>
       <div id="newCandForm-${branch.branchId}"></div>
+      <div style="margin-top:10px;">${renderTopTitlesHtml(branch.branchId)}</div>
       `}
     </div>
   `;
@@ -5748,6 +5776,13 @@ function renderCandidates(branch, disabled) {
     list.innerHTML = '<div style="font-size:13px;color:var(--ink-soft);margin-bottom:8px">No candidates linked yet.</div>';
     return;
   }
+  if (!state.openCands) state.openCands = new Set();
+  const nOpen = branch.candidates.filter(c => state.openCands.has(`${branch.branchId}:${c.candidateId}`)).length;
+  const head = document.createElement("div");
+  head.className = "cands-head";
+  head.innerHTML = `<b>${branch.candidates.length} candidate${branch.candidates.length === 1 ? "" : "s"}</b>
+    <button type="button" class="link-btn" onclick="toggleAllCandRows('${branch.branchId}')">${nOpen === branch.candidates.length ? "Collapse all" : "Expand all to edit"}</button>`;
+  list.appendChild(head);
   branch.candidates.forEach((cand, idx) => {
     const boxId = `candBlurb-${branch.branchId}-${cand.candidateId}`;
     const isFirst = idx === 0;
@@ -5760,15 +5795,18 @@ function renderCandidates(branch, disabled) {
         <button class="order-btn" onclick="moveCandidate('${branch.branchId}','${cand.candidateId}','down')" ${disabled || isLast ? "disabled" : ""} title="Move down">▼</button>
       </div>
       <div class="row-content">
-        <div class="candidate-row" id="candidateRow-${branch.branchId}-${cand.candidateId}">
-          <div class="candidate-row-head">
+        <div class="candidate-row ${state.openCands.has(`${branch.branchId}:${cand.candidateId}`) ? "" : "collapsed"}" id="candidateRow-${branch.branchId}-${cand.candidateId}">
+          <div class="candidate-row-head" onclick="toggleCandRow('${branch.branchId}','${cand.candidateId}')" title="Click to show or hide the edit boxes">
             <div style="display:flex;align-items:center;gap:8px;">
+              <span class="cand-chev">▶</span>
               <span class="name">${idx + 1}. ${cand.name || "(unnamed)"}</span>
               <span class="cid">#${cand.candidateId}</span>
               <span data-used-for="${cand.candidateId}">${usedBadgeHtml(cand.candidateId)}</span>
             </div>
             <span class="review-open-badge" id="candidateOpenBadge-${branch.branchId}-${cand.candidateId}" style="display:none;"></span>
           </div>
+          <div class="cand-preview">${escapeHtml(blurbPreview(cand.blurb)) || "No dot points yet"}</div>
+          <div class="cand-body">
           <div class="field-row">
             <div><label>Current Title</label><input type="text" id="candTitle-${branch.branchId}-${cand.candidateId}" value="${cand.currentTitle || ""}" list="roleTitlesList" ${dis}></div>
             <div><label>Skills</label><input type="text" id="candSkills-${branch.branchId}-${cand.candidateId}" value="${cand.skills || ""}" ${dis}></div>
@@ -5787,11 +5825,43 @@ function renderCandidates(branch, disabled) {
           <div id="${boxId}" class="rte-box" contenteditable="${disabled ? "false" : "true"}" ${disabled ? "" : `onpaste="handleDotPointsPaste(event,'${boxId}')"`}>${cand.blurb || ""}</div>
           <button class="btn btn-primary btn-sm" onclick="saveCandidate('${branch.branchId}','${cand.candidateId}')" ${dis}>Update Candidate</button>
           <button class="btn btn-danger btn-sm" onclick="removeCandidate('${branch.branchId}','${cand.candidateId}')" ${dis} style="margin-left:8px">Remove from Branch</button>
+          </div>
         </div>
       </div>
     `;
     list.appendChild(row);
   });
+}
+
+function toggleCandRow(branchId, candidateId) {
+  if (!state.openCands) state.openCands = new Set();
+  const key = `${branchId}:${candidateId}`;
+  const el = document.getElementById(`candidateRow-${branchId}-${candidateId}`);
+  if (!el) return;
+  const open = el.classList.contains("collapsed");
+  el.classList.toggle("collapsed", !open);
+  if (open) state.openCands.add(key); else state.openCands.delete(key);
+  refreshCandToggleLabel(branchId);
+}
+function refreshCandToggleLabel(branchId) {
+  const branch = state.branches.find(b => b.branchId === branchId);
+  const btn = document.querySelector(`#candidatesList-${branchId} .cands-head .link-btn`);
+  if (!branch || !btn) return;
+  const all = branch.candidates.every(c => state.openCands.has(`${branchId}:${c.candidateId}`));
+  btn.textContent = all ? "Collapse all" : "Expand all to edit";
+}
+function toggleAllCandRows(branchId) {
+  const branch = state.branches.find(b => b.branchId === branchId);
+  if (!branch) return;
+  if (!state.openCands) state.openCands = new Set();
+  const all = branch.candidates.every(c => state.openCands.has(`${branchId}:${c.candidateId}`));
+  for (const c of branch.candidates) {
+    const key = `${branchId}:${c.candidateId}`;
+    if (all) state.openCands.delete(key); else state.openCands.add(key);
+    const el = document.getElementById(`candidateRow-${branchId}-${c.candidateId}`);
+    if (el) el.classList.toggle("collapsed", all);
+  }
+  refreshCandToggleLabel(branchId);
 }
 
 async function saveCandidate(branchId, candidateId) {
@@ -5966,7 +6036,7 @@ function showNewCandidateForm(branchId) {
   }
   container.dataset.open = "true";
   container.innerHTML = `
-    <div class="card" style="margin-top:12px;background:var(--paper)">
+    <div class="sub-panel">
       <label>Candidate ID (Bullhorn) <span class="required-mark">*</span></label>
       <div class="cand-search-wrap" style="margin-bottom:14px;">
         <input type="text" id="newCandId-${branchId}" placeholder="Type an ID, or search by name/title to link someone existing..."
@@ -6216,16 +6286,16 @@ async function fetchSiblingCandidates() {
 
 async function toggleSuggestions(branchId) {
   if (!state.suggest || state.suggest.branchId !== branchId) {
-    state.suggest = { branchId, open: false, week: 0, limit: SUGGEST_PAGE };
+    state.suggest = { branchId, open: false, week: 1, limit: SUGGEST_PAGE };
   }
   const s = state.suggest;
   s.open = !s.open;
   const box = document.getElementById(`suggestPanel-${branchId}`);
   if (!s.open) { if (box) box.innerHTML = ""; return; }
-  if (box) box.innerHTML = `<div class="card sg-panel"><span class="spinner dark"></span> Loading the candidate list…</div>`;
+  if (box) box.innerHTML = `<div class="sg-panel"><span class="spinner dark"></span> Loading the candidate list…</div>`;
   const [ok] = await Promise.all([ensureCandidatesLoaded(), state.mappingsLoaded ? true : loadMappings()]);
   if (!ok) {
-    if (box) box.innerHTML = `<div class="card sg-panel">Couldn't load the candidate list — try again in a moment.</div>`;
+    if (box) box.innerHTML = `<div class="sg-panel">Couldn't load the candidate list — try again in a moment.</div>`;
     s.open = false;
     return;
   }
@@ -6361,24 +6431,20 @@ function renderSuggestions() {
   if (!branch || !Array.isArray(branch.candidates)) return;
 
   const fp = parseFocus(branch.notes);
-  if (!s.week) s.week = fp && !fp[0] && fp[1] ? 2 : 1;
+  s.week = 1; // Week 2 emails are planned differently, so suggestions only use the Week 1 focus
   const r = computeSuggestions(branch, s);
   const allRows = orderedSuggestionRows(r, s, branch);
   const ai = s.ai && s.ai.branchId === branch.branchId && s.ai.week === s.week ? s.ai : null;
   const sib = state.siblingFetch;
-  const weekBtn = (n) => {
-    const f = fp && fp[n - 1];
-    return `<button type="button" class="btn btn-sm ${s.week === n ? "btn-primary" : "btn-ghost"}" ${f ? "" : "disabled"} onclick="setSuggestOption('week', ${n})" title="${f ? escapeHtml(f.text) : "No focus set for this week"}">Week ${n}${f ? ": " + escapeHtml(f.text) : ""}</button>`;
-  };
 
   const chips = [
-    `State: <b>${r.target.any ? "any" : r.target.states.join(" / ")}</b>`,
-    `Industry: <b>${r.useIndustry ? escapeHtml(r.campaignIndustry) : "not filtered"}</b>`,
-    r.spec ? `Categories: <b>${escapeHtml([...r.spec.cats].join(", ") || "—")}</b>` : `Categories: <b>not filtered</b>`
+    r.target.any ? "Any state" : `<b>${r.target.states.join(" / ")}</b>`,
+    r.useIndustry ? `<b>${escapeHtml(r.campaignIndustry)}</b>` : "All industries",
+    r.spec ? `Focus: <b>${escapeHtml(fp[0].text)}</b>` : "No focus set"
   ].join(" · ");
 
   const notes = [];
-  if (!fp) notes.push("This email has no FY27 focus in its notes, so suggestions use state and industry only.");
+  if (!fp || !fp[0]) notes.push("This email has no Week 1 focus in its notes, so suggestions use state and industry only.");
   if (r.spec && r.spec.unknown.length) notes.push(`Not recognised in the focus: ${escapeHtml(r.spec.unknown.join(", "))}.`);
   if (sib && sib.loading) notes.push("Checking the other emails in this campaign so people already used there are left out…");
   if (sib && !sib.loading && sib.failed) notes.push(`⚠ Couldn't read ${sib.failed} other email${sib.failed === 1 ? "" : "s"} — someone may already be used there.`);
@@ -6404,26 +6470,26 @@ function renderSuggestions() {
         <div class="sg-meta">${meta}</div>
         ${x.ai ? `<div class="sg-ai">✨ ${x.ai.score !== null ? x.ai.score + "/100 — " : ""}${escapeHtml(x.ai.reason)}</div>` : ""}
         ${blurbIsEmpty(c) ? `<div class="sg-ai" style="color:#a8650a;">No dot points yet — add them in Bullhorn first</div>`
-          : needsBlurb(c) ? `<button type="button" class="btn btn-ghost btn-sm" onclick="showSuggestionBlurbs('${branch.branchId}','${id}')">Show dot points</button>`
+          : needsBlurb(c) ? `<button type="button" class="link-btn" onclick="showSuggestionBlurbs('${branch.branchId}','${id}')">Show dot points</button>`
           : `<div class="sg-blurb">${escapeHtml(blurbPreview(c.blurb))}</div>`}
       </div>
       <button type="button" class="btn btn-accent btn-sm" ${blurbIsEmpty(c) ? "disabled" : ""} onclick="addSuggestedCandidate('${branch.branchId}','${id}')">+ Add</button>
     </div>`;
   }).join("");
 
-  box.innerHTML = `<div class="card sg-panel">
+  box.innerHTML = `<div class="sg-panel">
     <div class="sg-head"><b>💡 Suggested candidates</b>
       <button type="button" class="btn btn-ghost btn-sm" onclick="toggleSuggestions('${branch.branchId}')">Close</button></div>
     <div class="sg-chips">${chips}</div>
-    ${fp ? `<div class="sg-weeks">${weekBtn(1)} ${weekBtn(2)}</div>` : ""}
     ${notes.map(n => `<div class="sg-note">${n}</div>`).join("")}
     ${allRows.length ? `<div class="sg-ai-bar">
       <button type="button" class="btn btn-sm ${ai ? "btn-ghost" : "btn-primary"}" ${s.aiBusy ? "disabled" : ""} onclick="runAiRank('${branch.branchId}')">${s.aiBusy ? "Ranking…" : ai ? "🔄 Re-rank with AI" : "✨ Rank with AI"}</button>
       ${ai ? `<button type="button" class="btn btn-ghost btn-sm" onclick="clearAiRank()">Back to standard order</button>` : ""}
       <span class="sg-note" style="margin:0;">${ai ? `The AI ranked the top ${ai.considered} by fit with this email — it's a second opinion, so check before adding.` : `The AI reads the top ${Math.min(AI_POOL, allRows.length)} and ranks them by fit with this email's focus.`}</span>
     </div>` : ""}
-    <div class="sg-count"><b>${allRows.length}</b> suggestion${allRows.length === 1 ? "" : "s"}${hidden.length ? ` <span>· not shown: ${hidden.join(", ")}</span>` : ""}</div>
-    ${shown.filter(x => needsBlurb(x.c)).length > 1 ? `<button type="button" class="btn btn-ghost btn-sm" onclick="showSuggestionBlurbs('${branch.branchId}')">Show dot points for all ${shown.filter(x => needsBlurb(x.c)).length}</button>` : ""}
+    <div class="sg-count"><span style="color:var(--ink);"><b>${allRows.length}</b> suggestion${allRows.length === 1 ? "" : "s"}</span>
+      ${shown.filter(x => needsBlurb(x.c)).length > 1 ? `<button type="button" class="link-btn" onclick="showSuggestionBlurbs('${branch.branchId}')">Show dot points for all ${shown.filter(x => needsBlurb(x.c)).length}</button>` : ""}</div>
+    ${hidden.length ? `<div class="sg-note" style="margin:0 0 4px;">Hidden: ${hidden.join(" · ")}</div>` : ""}
     ${rowHtml || `<div class="sg-note">Nobody in the pool matches this email right now.</div>`}
     ${allRows.length > shown.length ? `<button type="button" class="btn btn-ghost btn-sm" onclick="setSuggestOption('limit', ${s.limit + SUGGEST_PAGE})">Show ${Math.min(SUGGEST_PAGE, allRows.length - shown.length)} more</button>` : ""}
   </div>`;
