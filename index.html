@@ -1317,12 +1317,22 @@ async function hydrateFromCache() {
 // Calls queue behind any fetch already running, so a refresh requested after a
 // save never gets the result of a request that started before that save.
 let _candidatesPending = null;
+// A Power Automate "Get items" with a pagination limit returns exactly that many rows and stops,
+// without any error. An exactly round count is the tell-tale, so say so rather than drop people quietly.
+let _capWarned = false;
+function warnIfListCapped(n) {
+  if (_capWarned || ![100, 200, 500, 1000, 2000, 3000, 5000, 10000].includes(n)) return;
+  _capWarned = true;
+  toast(`⚠ The candidate list came back with exactly ${n} people — it may be cut off by a limit in the getAllCandidates flow (Get items → Settings → Pagination threshold). Some people may be missing.`, "error");
+}
+
 async function loadAllCandidates() {
   while (_candidatesPending) await _candidatesPending.catch(() => {});
   _candidatesPending = (async () => {
     try {
       const data = await callFlow(FLOW_URLS.getAllCandidates, {}, 120000);
       state.allCandidates = data.candidates || [];
+      warnIfListCapped(state.allCandidates.length);
       state.candidatesLoaded = true;
       state.candidatesError = null;
       state.candidatesFromCache = null;
@@ -2031,24 +2041,11 @@ const isUsedStatus = s => /^used/i.test(s || "");
 // In the pool and still available to use: not Used, and in the latest export.
 /* "NEW" TAG - c.created is the SharePoint item's Created date, i.e. the first time the import
    saw this person (the getAllCandidates flow returns it as `created`). A person is "new" for
-   NEW_DAYS days. Days when a huge number of people were created at once (a first load or a
-   bulk back-fill, more than NEW_BULK_DAY in one day) are ignored, since those people aren't
-   fresh arrivals. Without the field nothing is tagged. */
-const NEW_DAYS = 14, NEW_BULK_DAY = 400;
-let _newMemo = null;
-function newInfo() {
-  const list = state.allCandidates || [];
-  if (_newMemo && _newMemo.list === list && _newMemo.len === list.length) return _newMemo;
-  const perDay = {};
-  list.forEach(c => { if (c.created) { const k = String(c.created).slice(0, 10); perDay[k] = (perDay[k] || 0) + 1; } });
-  _newMemo = { list, len: list.length, perDay, cutoff: Date.now() - NEW_DAYS * 86400000 };
-  return _newMemo;
-}
-const candIsNew = c => {
-  if (!c || !c.created) return false;
-  const i = newInfo();
-  return new Date(c.created).getTime() >= i.cutoff && (i.perDay[String(c.created).slice(0, 10)] || 0) <= NEW_BULK_DAY;
-};
+   NEW_DAYS days. Everything created on or before NEW_AFTER (the initial load of the pool) is
+   never "new". Without the field nothing is tagged. */
+const NEW_DAYS = 14, NEW_AFTER = "2026-11-26";
+const candIsNew = c => !!c && !!c.created && String(c.created).slice(0, 10) > NEW_AFTER
+  && new Date(c.created).getTime() >= Date.now() - NEW_DAYS * 86400000;
 
 const inActivePool = c => !!c.poolStatus && c.inLatestExport !== false && !isUsedStatus(c.poolStatus);
 
