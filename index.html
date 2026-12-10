@@ -1334,6 +1334,7 @@ async function loadAllCandidates() {
     try {
       const data = await callFlow(FLOW_URLS.getAllCandidates, {}, 120000);
       state.allCandidates = data.candidates || [];
+      state.allCandidates.forEach(c => { if (c.name == null) c.name = c.title; }); // the flow may leave `name` out to keep the list small
       warnIfListCapped(state.allCandidates.length);
       state.candidatesLoaded = true;
       state.candidatesError = null;
@@ -2738,7 +2739,7 @@ async function loadCampaign(campaignId) {
 
     state.campaign = data.campaign;
     state.openCounts = {};
-    state.suggest = null; state.siblingFetch = null;
+    state.suggest = null;
     state.industry = (data.campaign.Industry && data.campaign.Industry.Value) || null;
 
     try {
@@ -6243,19 +6244,6 @@ function focusSpec(f) {
   return { cats, sectors, unknown, excludeSector: not ? new RegExp(not[1], "i") : null };
 }
 
-// Who is already used in the OTHER emails of this campaign: loaded emails live, the rest from a
-// background read (see fetchSiblingCandidates). Returns Map(candidateId -> email name).
-function campaignUsedMap(exceptBranchId) {
-  const used = new Map();
-  const fetched = (state.siblingFetch && state.siblingFetch.ids) || {};
-  state.branches.forEach(b => {
-    if (b.branchId === exceptBranchId) return;
-    const ids = Array.isArray(b.candidates) ? b.candidates.map(c => c.candidateId) : (fetched[b.branchId] || []);
-    ids.forEach(id => { if (!used.has(String(id))) used.set(String(id), b.name || b.branchId); });
-  });
-  return used;
-}
-
 function computeSuggestions(branch, opts) {
   const campaignIndustry = state.industry || "";
   const target = parseBranchTarget(branch.name);
@@ -6263,12 +6251,12 @@ function computeSuggestions(branch, opts) {
   const focus = focusPair ? focusPair[(opts.week || 1) - 1] : null;
   const spec = focus ? focusSpec(focus) : null;
   const segmentRes = SEGMENT_SECTORS.filter(([n]) => n.test(target.segment)).map(([, s]) => s);
-  const pool = state.allCandidates.filter(opts.includeUsed ? (c => inActivePool(c) || (!!c.poolStatus && c.inLatestExport !== false && isUsedStatus(c.poolStatus))) : inActivePool);
+  // Used people are read in too, so the page can say how many it is hiding (and show them on request)
+  const pool = state.allCandidates.filter(c => inActivePool(c) || (!!c.poolStatus && c.inLatestExport !== false && isUsedStatus(c.poolStatus)));
   const known = new Set(pool.map(c => resolveCandidateProfile(c).industry).filter(Boolean));
   const useIndustry = !!campaignIndustry && known.has(campaignIndustry);
   const inBranch = new Set((branch.candidates || []).map(c => String(c.candidateId)));
-  const used = campaignUsedMap(branch.branchId);
-  const stats = { pool: pool.length, noBlurb: 0, used: 0, noCategory: 0, inCampaign: 0 };
+  const stats = { pool: pool.length, noBlurb: 0, used: 0, noCategory: 0 };
   const rows = [];
   for (const c of pool) {
     const id = String(c.id);
@@ -6283,7 +6271,6 @@ function computeSuggestions(branch, opts) {
     }
     if (spec && spec.excludeSector && spec.excludeSector.test(c.sectors || "")) continue;
     if (!c.title || !candHasBlurb(c)) { stats.noBlurb++; continue; }
-    if (used.has(id)) { stats.inCampaign++; continue; }
     const wasUsed = !!c.lastUsedDate || isUsedStatus(c.poolStatus);
     if (wasUsed && !opts.includeUsed) { stats.used++; continue; } // already sent in a campaign (should be Used; this catches a status that hasn't caught up)
     const sectorHit = [...(spec ? spec.sectors : []), ...segmentRes].some(r => r.test(c.sectors || ""));
@@ -6292,26 +6279,6 @@ function computeSuggestions(branch, opts) {
   rows.sort((a, z) => (a.wasUsed - z.wasUsed) || (a.stateUnknown - z.stateUnknown) || (z.tier - a.tier) || (z.sectorHit - a.sectorHit)
     || String(z.c.promptDate || "").localeCompare(String(a.c.promptDate || "")) || String(a.c.id).localeCompare(String(z.c.id)));
   return { rows, stats, target, spec, focus, focusPair, useIndustry, campaignIndustry };
-}
-
-// Reads the other emails' candidates in the background (3 at a time), once per campaign,
-// so people already used elsewhere in the campaign can be left out.
-async function fetchSiblingCandidates() {
-  const key = state.campaign && state.campaign.Title;
-  if (!key || (state.siblingFetch && state.siblingFetch.key === key)) return;
-  const run = state.siblingFetch = { key, ids: {}, loading: true, failed: 0 };
-  const pending = state.branches.filter(b => !Array.isArray(b.candidates));
-  for (let i = 0; i < pending.length; i += 3) {
-    if (state.siblingFetch !== run) return;
-    await Promise.all(pending.slice(i, i + 3).map(async b => {
-      try {
-        const data = await callFlow(FLOW_URLS.getBranchCandidates, { branchId: b.branchId }, 30000);
-        run.ids[b.branchId] = (data.candidates || []).map(c => String(c.Title));
-      } catch (e) { run.failed++; }
-    }));
-    if (state.siblingFetch === run) renderSuggestions();
-  }
-  if (state.siblingFetch === run) { run.loading = false; renderSuggestions(); }
 }
 
 async function toggleSuggestions(branchId) {
@@ -6330,7 +6297,6 @@ async function toggleSuggestions(branchId) {
     s.open = false;
     return;
   }
-  fetchSiblingCandidates();
   renderSuggestions();
 }
 
@@ -6467,7 +6433,6 @@ function renderSuggestions() {
   const r = computeSuggestions(branch, s);
   const allRows = orderedSuggestionRows(r, s, branch);
   const ai = s.ai && s.ai.branchId === branch.branchId && s.ai.week === s.week ? s.ai : null;
-  const sib = state.siblingFetch;
 
   const chips = [
     r.target.any ? "Any state" : `<b>${r.target.states.join(" / ")}</b>`,
@@ -6476,15 +6441,13 @@ function renderSuggestions() {
   ].join(" · ");
 
   const notes = [];
+  if (!s.includeUsed && r.stats.used > 0 && allRows.length < 10) notes.push(`Only ${allRows.length} suggestion${allRows.length === 1 ? "" : "s"} — tick "Also show people already used" to add ${r.stats.used} more.`);
   if (!fp || !fp[0]) notes.push("This email has no Week 1 focus in its notes, so suggestions use state and industry only.");
   if (r.spec && r.spec.unknown.length) notes.push(`Not recognised in the focus: ${escapeHtml(r.spec.unknown.join(", "))}.`);
-  if (sib && sib.loading) notes.push("Checking the other emails in this campaign so people already used there are left out…");
-  if (sib && !sib.loading && sib.failed) notes.push(`⚠ Couldn't read ${sib.failed} other email${sib.failed === 1 ? "" : "s"} — someone may already be used there.`);
 
   const st = r.stats;
   const hidden = [];
   if (st.used) hidden.push(`${st.used} already used`);
-  if (st.inCampaign) hidden.push(`${st.inCampaign} already in this campaign`);
   if (st.noCategory) hidden.push(`${st.noCategory} with no category`);
   if (st.noBlurb) hidden.push(`${st.noBlurb} with no dot points yet`);
 
