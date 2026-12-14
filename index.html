@@ -833,6 +833,9 @@
   .ai-panel-btn{margin-left:auto;}
   .ai-panel-note{font-size:12.5px;color:var(--ink-soft);margin:0 0 10px;}
   .ai-panel .ai-insights-box{margin:0;background:#fff;border-color:rgba(139,95,191,.25);}
+  /* Metrics Overview: small marker under a campaign's name showing whether it already has a saved AI insight */
+  .ins-tag{display:inline-block;margin-top:3px;font-size:11px;font-weight:600;color:var(--ink-soft);opacity:.75;}
+  .ins-tag.has{color:#6F4AA3;opacity:1;}
   .insights-details{margin-bottom:16px;}
   .insights-details summary{cursor:pointer;font-size:13px;font-weight:700;color:var(--ink);}
   .insights-meta{font-weight:400;color:var(--ink-soft);font-size:12px;margin-left:6px;}
@@ -1731,6 +1734,18 @@ function overviewFilterBarHtml() {
     </div>`;
 }
 
+// Whether a campaign already has a saved AI insight (from the campaign list).
+function hasCampaignInsight(c) {
+  return !!((c.aiInsights || c.AIInsights || "").trim());
+}
+
+function campaignInsightTagHtml(c) {
+  if (!hasCampaignInsight(c)) return `<span class="ins-tag" title="No AI insight has been generated for this campaign yet">○ No AI insights yet</span>`;
+  const at = c.aiInsightsGeneratedAt || c.AIInsightsGeneratedAt;
+  const d = at ? fmtDateOnly(at) : "";
+  return `<span class="ins-tag has" title="${d ? "AI insight generated " + escapeHtml(d) : "AI insight saved"}">✨ AI insights generated${d ? " · " + escapeHtml(d) : ""}</span>`;
+}
+
 function overviewRowHtml(c) {
     const m = calcMetrics(c);
     return `
@@ -1742,6 +1757,7 @@ function overviewRowHtml(c) {
               <b>${c.campaignId}</b>
               <div style="font-size:11px;color:var(--ink-soft)">${c.industry || ""}</div>
               ${(c.campaignLink || c.CampaignLink) ? `<a href="${c.campaignLink || c.CampaignLink}" target="_blank" onclick="event.stopPropagation()" style="font-size:11px;">🔗 Open in Bullhorn</a>` : ""}
+              <div>${campaignInsightTagHtml(c)}</div>
             </div>
           </div>
         </td>
@@ -1776,7 +1792,7 @@ function renderMetricsOverviewView() {
         title: "AI Insights — all campaigns", stateKey: "overallInsightsOpen", metaId: "overviewInsightsResultMeta",
         meta: insightsMeta(overviewHasCached, cachedOverview && cachedOverview.generatedAt),
         btnId: "overviewInsightsBtn", onclick: "generateOverviewInsights()", hasCached: overviewHasCached, newLabel: "✨ Get AI Insights",
-        note: "Saved summary of every campaign, regardless of the filters below.",
+        note: `Saved summary of every campaign, regardless of the filters below. ${state.allCampaigns.filter(hasCampaignInsight).length} of ${state.allCampaigns.length} campaigns have their own AI insight, which this builds on.`,
         resultId: "overviewInsightsResult", resultHtml: overviewHasCached ? renderInsightsBoxContent(cachedOverview.text, cachedOverview.generatedAt) : ""
       })}
       ${overviewFilterBarHtml()}
